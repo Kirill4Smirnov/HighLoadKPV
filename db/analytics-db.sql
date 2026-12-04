@@ -18,7 +18,7 @@ CREATE TABLE request_raw (
 ENGINE = ReplacingMergeTree
 PARTITION BY toDate(finished_at)
 ORDER BY (tenant_id, domain, finished_at, request_id)
-TTL toDateTime(finished_at) + INTERVAL 30 DAY;
+TTL toDateTime(finished_at + INTERVAL 1 SECOND) + INTERVAL 30 DAY;
 
 CREATE TABLE request_rollup (
     minute DateTime('UTC'),
@@ -47,7 +47,7 @@ TTL minute + INTERVAL 1 YEAR;
 -- INSERT INTO request_raw FORMAT Native
 -- INSERT INTO request_rollup FORMAT Native
 
--- queryStats: одну колонку выдаём на статус-класс в пределах часового интервала.
+-- queryStats: одну строку выдаём на класс статуса и час.
 -- Нижняя и верхняя границы вычисляются control из параметра end.
 -- На каждой реплике FINAL убирает дубли сразу, без ожидания фонового слияния.
 WITH {start:DateTime('UTC')} AS start_utc, {end:DateTime('UTC')} AS end_utc
@@ -66,5 +66,6 @@ ORDER BY hour, status_class;
 
 -- TTL удаляет данные фоново. Сутки/месяцы целиком за сроком хранения можно
 -- удалять штатной задачей. Запросы к сырым данным всегда фильтруют finished_at
--- по 30 суткам даже до физического удаления; контроль фактического удаления
--- описан в METRICS.
+-- по 30 суткам даже до физического удаления. TTL сырых данных округлён вверх
+-- до секунды, чтобы не удалить запись с миллисекундами раньше срока.
+-- Контроль фактического удаления описан в METRICS.

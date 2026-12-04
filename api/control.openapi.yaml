@@ -188,11 +188,13 @@ paths:
         - edgeCertificate: []
       description: >-
         Сертификат соединения привязан к popId. Запись прогресса монотонная.
-        Ответ содержит максимум 64 изменения в порядке версий. При необходимости
+        Ответ содержит максимум 64 изменения. В журнале они упорядочены
+        по версии, в снимке — по домену. При необходимости
         полной загрузки edge перестаёт принимать трафик, стирает кэш, листает снимок
-        и затем догоняет журнал от snapshotVersion. appliedVersion обновляется edge
-        только после успешного применения и сохранения изменений. Отчёт о здоровье
-        принимается только от текущей сессии точки и с новым reportNumber.
+        и затем догоняет журнал от snapshotVersion. Страницы снимка сами по себе
+        не подтверждают курсор. appliedVersion обновляется edge только после
+        успешного сохранения и активации изменений. Отчёт принимается только от текущей
+        сессии с новым reportNumber и с курсором текущего журнала.
       requestBody:
         required: true
         content:
@@ -204,7 +206,16 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/SyncReply'}
-        '410': {description: 'Курсор устарел, нужно начать полную загрузку со сбросом кэша.'}
+        '410':
+          description: Журнал сменился или курсор уже нельзя догнать. Требуется снимок.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [journalId, reason]
+                properties:
+                  journalId: {type: string, format: uuid}
+                  reason: {type: string, enum: [journal_changed, cursor_expired]}
         '400': {$ref: '#/components/responses/Error'}
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
@@ -285,16 +296,22 @@ components:
         tlsCertificatePem: {type: string, maxLength: 32768}
         tlsPrivateKeyEnvelope: {type: string, maxLength: 16384, description: Зашифрованный ключ TLS.}
     Purge:
-      type: object
-      additionalProperties: false
-      required: [scope]
-      properties:
-        scope: {type: string, enum: [object, prefix, domain]}
-        target: {type: string, maxLength: 2048}
       description: >-
         Для object нужен точный нормализованный путь с необязательной query, для prefix —
         префикс пути, для domain поле target отсутствует. Без query object очищает все варианты query
         данного пути. Все диапазоны и Vary-варианты подходящего объекта становятся недействительными.
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [scope, target]
+          properties:
+            scope: {type: string, enum: [object, prefix]}
+            target: {type: string, maxLength: 2048, pattern: '^/'}
+        - type: object
+          additionalProperties: false
+          required: [scope]
+          properties:
+            scope: {type: string, enum: [domain]}
     PopMode:
       type: object
       additionalProperties: false
@@ -322,20 +339,26 @@ components:
         meanTtfbMs: {type: number, minimum: 0, nullable: true, description: Среднее по запросам с первым байтом. Null при отсутствии таких запросов.}
     SyncRequest:
       type: object
-      required: [popId, sessionId, reportNumber, appliedVersion, state]
+      required: [popId, sessionId, reportNumber, journalId, appliedVersion, state]
       properties:
         popId: {$ref: '#/components/schemas/PopId'}
         sessionId: {type: string, format: uuid}
         reportNumber: {type: integer, format: int64, minimum: 1}
+        journalId: {type: string, format: uuid}
         appliedVersion: {$ref: '#/components/schemas/Version'}
         state: {type: string, enum: [serving, catching_up, disabled]}
         snapshotVersion: {$ref: '#/components/schemas/Version'}
         afterDomain: {type: string, maxLength: 253}
-      description: snapshotVersion=0 начинает загрузку снимка, после чего используются версия и курсор из ответа.
+      description: >-
+        При первой синхронизации можно передать нулевой UUID журнала для получения 410 с актуальным ID.
+        Наличие snapshotVersion означает запрос снимка. Ноль без afterDomain начинает новый снимок.
+        Следующие страницы запрашиваются с версией и afterDomain из ответа.
+        После последней страницы edge сохраняет snapshotVersion и переходит к чтению журнала.
     SyncReply:
       type: object
-      required: [headVersion, popMode, canServe, changes]
+      required: [journalId, headVersion, popMode, canServe, changes]
       properties:
+        journalId: {type: string, format: uuid}
         headVersion: {$ref: '#/components/schemas/Version'}
         popMode: {$ref: '#/components/schemas/PopMode'}
         canServe: {type: boolean, description: Точка может начать выдачу после регистрации и догонки.}
@@ -347,13 +370,20 @@ components:
           items: {$ref: '#/components/schemas/Change'}
     Change:
       type: object
-      required: [version, kind, target, payload]
+      required: [version, kind, target, tenantId, payload]
       properties:
         version: {$ref: '#/components/schemas/Version'}
         kind: {type: string, enum: [purge, config, popMode]}
         target: {type: string, description: Домен для purge/config или popId для popMode.}
-        payload:
-          oneOf:
-            - $ref: '#/components/schemas/Purge'
-            - $ref: '#/components/schemas/Config'
-            - $ref: '#/components/schemas/PopMode'
+        tenantId: {type: string, format: uuid, description: Аккаунт домена для purge/config или аккаунт оператора для popMode.}
+        payload: {type: object}
+      oneOf:
+        - properties:
+            kind: {type: string, enum: [purge]}
+            payload: {$ref: '#/components/schemas/Purge'}
+        - properties:
+            kind: {type: string, enum: [config]}
+            payload: {$ref: '#/components/schemas/Config'}
+        - properties:
+            kind: {type: string, enum: [popMode]}
+            payload: {$ref: '#/components/schemas/PopMode'}

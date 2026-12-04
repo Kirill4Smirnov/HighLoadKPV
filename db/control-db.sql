@@ -4,7 +4,8 @@
 
 CREATE TABLE domain_ownership (
     domain text PRIMARY KEY,
-    tenant_id uuid NOT NULL
+    tenant_id uuid NOT NULL,
+    UNIQUE (domain, tenant_id)
 );
 
 CREATE TABLE fleet (
@@ -14,12 +15,14 @@ CREATE TABLE fleet (
         CHECK (state IN ('catching_up', 'serving', 'disabled')),
     session_id uuid,
     report_number bigint NOT NULL DEFAULT 0,
+    applied_journal_id uuid,
     applied_version bigint NOT NULL DEFAULT 0,
     last_seen_at timestamptz
 );
 
 CREATE TABLE fleet_clock (
     id boolean PRIMARY KEY DEFAULT true CHECK (id),
+    journal_id uuid NOT NULL DEFAULT gen_random_uuid(),
     head_version bigint NOT NULL DEFAULT 0,
     replay_floor bigint NOT NULL DEFAULT 0
 );
@@ -43,9 +46,11 @@ CREATE INDEX commands_pending ON commands (version) WHERE completed_at IS NULL;
 CREATE INDEX commands_expiry ON commands (kind, accepted_at);
 
 CREATE TABLE domain_configs (
-    domain text PRIMARY KEY REFERENCES domain_ownership,
+    domain text PRIMARY KEY,
+    tenant_id uuid NOT NULL,
     version bigint NOT NULL,
-    payload jsonb NOT NULL
+    payload jsonb NOT NULL,
+    FOREIGN KEY (domain, tenant_id) REFERENCES domain_ownership (domain, tenant_id)
 );
 
 -- savePurge / saveConfig / savePopMode
@@ -104,7 +109,7 @@ BEGIN
         command_kind, command_target, command_payload, targets, accepted, NULL);
 
     IF command_kind = 'config' THEN
-        INSERT INTO domain_configs VALUES (command_target, next_version, command_payload)
+        INSERT INTO domain_configs VALUES (command_target, actor, next_version, command_payload)
         ON CONFLICT (domain) DO UPDATE
         SET version = EXCLUDED.version, payload = EXCLUDED.payload;
     ELSIF command_kind = 'popMode' THEN
@@ -126,12 +131,13 @@ SELECT * FROM save_command($1, $2, $3, 'popMode', $4, $5);
 
 PREPARE readOperation (uuid, uuid) AS
 SELECT operation_id, version, accepted_at, completed_at FROM commands
-WHERE tenant_id = $1 AND operation_id = $2;
+WHERE tenant_id = $1 AND operation_id = $2
+  AND accepted_at > now() - CASE WHEN kind = 'purge' THEN interval '30 days'
+                                ELSE interval '1 year' END;
 
 PREPARE readConfig (uuid, text) AS
 SELECT c.version, c.payload - 'tlsPrivateKeyEnvelope' AS payload
-FROM domain_configs c JOIN domain_ownership o USING (domain)
-WHERE o.tenant_id = $1 AND c.domain = $2;
+FROM domain_configs c WHERE c.tenant_id = $1 AND c.domain = $2;
 
 PREPARE readFleet AS
 SELECT pop_id, mode,
@@ -141,46 +147,68 @@ SELECT pop_id, mode,
 FROM fleet ORDER BY pop_id;
 
 -- syncPop: следующие запросы выполняются control в одной короткой транзакции.
--- Lock и UPDATE привязаны к уже проверенным pop_id/session_id. Сессия выдаётся
--- при регистрации экземпляра через эксплуатационное управление fleet. Отчёт
--- старой сессии отклоняется. Новый отчёт, чей applied_version выше head,
--- отклоняется, а меньший не откатывает сохранённый ACK.
+-- Ход синхронизации: lockHead, проверка сессии и журнала, advancePop (при
+-- необходимости), finishReady, readChanges/readSnapshot. Страница снимка
+-- сама по себе не подтверждает версии и не вызывает advancePop.
 PREPARE lockHead AS
-SELECT head_version, replay_floor FROM fleet_clock WHERE id FOR UPDATE;
+SELECT journal_id, head_version, replay_floor FROM fleet_clock WHERE id FOR UPDATE;
 
-PREPARE advancePop (text, uuid, bigint, bigint, text, bigint) AS
-UPDATE fleet
+-- Выдаётся control при регистрации нового экземпляра. Под lockHead меняем
+-- сессию только после того, как прежний экземпляр прекратил принимать трафик.
+-- Параметр $2 — ожидаемая прежняя сессия, $3 — новая.
+PREPARE startPopSession (text, uuid, uuid) AS
+UPDATE fleet SET session_id = $3, report_number = 0, applied_version = 0,
+                 applied_journal_id = NULL, state = 'catching_up'
+WHERE pop_id = $1 AND session_id IS NOT DISTINCT FROM $2 AND $3 IS DISTINCT FROM $2;
+
+PREPARE advancePop (text, uuid, bigint, bigint, text, uuid) AS
+UPDATE fleet AS f
 SET report_number = $3,
-    applied_version = greatest(applied_version, $4),
+    applied_journal_id = $6,
+    applied_version = $4,
     state = CASE
-        WHEN $5 = 'serving' AND (state = 'serving'
-             OR (mode = 'enabled' AND $4 = $6)) THEN 'serving'
+        WHEN $5 = 'serving'
+             AND ((f.state = 'serving' AND f.applied_journal_id = $6)
+                  OR (f.mode = 'enabled' AND $4 = c.head_version)) THEN 'serving'
         WHEN $5 = 'disabled' THEN 'disabled'
         ELSE 'catching_up' END,
     last_seen_at = clock_timestamp()
-WHERE pop_id = $1 AND session_id = $2 AND report_number < $3 AND $4 <= $6;
+FROM fleet_clock AS c
+WHERE c.id AND c.journal_id = $6
+  AND f.pop_id = $1 AND f.session_id = $2 AND f.report_number < $3
+  AND $4 BETWEEN 0 AND c.head_version
+  AND (f.applied_journal_id IS DISTINCT FROM $6 OR $4 >= f.applied_version);
 
 PREPARE readPopMode (text) AS
-SELECT mode, state, session_id FROM fleet WHERE pop_id = $1;
+SELECT mode, state, session_id, applied_journal_id FROM fleet WHERE pop_id = $1;
 
 PREPARE finishReady AS
-UPDATE commands c SET completed_at = clock_timestamp()
-WHERE c.completed_at IS NULL AND NOT EXISTS (
+UPDATE commands c SET completed_at = clock_timestamp() FROM fleet_clock AS clock
+WHERE clock.id AND c.completed_at IS NULL AND NOT EXISTS (
     SELECT 1 FROM unnest(c.required_pops) AS required(pop_id)
     LEFT JOIN fleet f ON f.pop_id = required.pop_id
-    WHERE f.applied_version IS NULL OR f.applied_version < c.version
+    WHERE f.applied_journal_id IS DISTINCT FROM clock.journal_id
+       OR f.applied_version < c.version
 );
 
 PREPARE readChanges (bigint) AS
-SELECT version, kind, target, payload FROM commands
+SELECT version, kind, target, tenant_id, payload FROM commands
 WHERE version > $1 ORDER BY version LIMIT 64;
 
 PREPARE readSnapshot (text) AS
-SELECT version, 'config' AS kind, domain AS target, payload FROM domain_configs
+SELECT version, 'config' AS kind, domain AS target, tenant_id, payload
+FROM domain_configs
 WHERE domain > $1 ORDER BY domain LIMIT 64;
 
--- При applied_version < replay_floor возвращается 410 или страница запрошенного
--- снимка. canServe следует из mode=enabled и зарегистрированного state=serving.
+-- При региональном восстановлении после отключения записи на прежней базе,
+-- до открытия API в новом регионе, под lockHead:
+-- UPDATE fleet_clock SET journal_id = gen_random_uuid() WHERE id;
+-- Журнал сменился, прежние ACK не считаются, но точки со state='serving'
+-- по-прежнему входят в список целей новых команд, пока не подтвердят остановку.
+--
+-- Если журнал в запросе устарел или applied_version < replay_floor, возвращаем
+-- 410 или страницу запрошенного снимка. canServe требует mode='enabled',
+-- state='serving' и applied_journal_id текущего журнала.
 -- control фиксирует head на первой странице снимка; последующие изменения
 -- дочитываются с этой версии. На растущий ключ настроек переносится лишь более
 -- новая версия. Точка становится serving только после догонки через advancePop.

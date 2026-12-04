@@ -1,0 +1,82 @@
+openapi: 3.0.3
+info:
+  title: origin
+  version: 1.0.0
+  description: Минимальный HTTP-интерфейс сервера клиента, которым пользуется CDN.
+servers:
+  - url: https://{originHost}
+    variables:
+      originHost: {default: origin.example.com}
+paths:
+  /{objectPath}:
+    get:
+      operationId: fetchObject
+      x-scenarios: [S2]
+      description: >-
+        objectPath обозначает весь вложенный путь, строка запроса передаётся как есть.
+        Host и SNI берутся из проверенной конфигурации origin. edge передаёт условные GET
+        и диапазоны по HTTP. Редиректы edge передаёт клиенту и сам по ним не ходит.
+      parameters:
+        - {name: objectPath, in: path, required: true, schema: {type: string}}
+        - {name: Range, in: header, schema: {type: string}}
+        - {name: If-Range, in: header, schema: {type: string}}
+        - {name: If-None-Match, in: header, schema: {type: string}}
+        - {name: If-Modified-Since, in: header, schema: {type: string}}
+        - {name: Cache-Control, in: header, schema: {type: string}}
+        - {name: Accept-Encoding, in: header, schema: {type: string}}
+        - {name: Authorization, in: header, schema: {type: string}}
+        - {name: Cookie, in: header, schema: {type: string}}
+      responses:
+        '200':
+          description: Полное представление.
+          headers:
+            Content-Length: {schema: {type: integer, format: int64, minimum: 0}}
+            Content-Encoding: {schema: {type: string}}
+            Cache-Control: {schema: {type: string}}
+            ETag: {schema: {type: string}}
+            Last-Modified: {schema: {type: string}}
+            Vary: {schema: {type: string}}
+            Expires: {schema: {type: string}}
+            Age: {schema: {type: integer, minimum: 0}}
+            Set-Cookie: {schema: {type: string}}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '206':
+          description: Часть представления. Применяются те же правила кэширования и заголовки, что для 200.
+          headers:
+            Content-Range: {required: true, schema: {type: string}}
+            Content-Length: {schema: {type: integer, format: int64, minimum: 0}}
+            Content-Encoding: {schema: {type: string}}
+            Cache-Control: {schema: {type: string}}
+            ETag: {schema: {type: string}}
+            Last-Modified: {schema: {type: string}}
+            Vary: {schema: {type: string}}
+            Expires: {schema: {type: string}}
+            Age: {schema: {type: integer, minimum: 0}}
+            Set-Cookie: {schema: {type: string}}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '304':
+          description: Новый ответ не требуется, edge обновляет метаданные при наличии подходящей копии.
+          headers:
+            ETag: {schema: {type: string}}
+            Last-Modified: {schema: {type: string}}
+            Cache-Control: {schema: {type: string}}
+            Vary: {schema: {type: string}}
+            Expires: {schema: {type: string}}
+        '400': {description: Некорректный запрос.}
+        '401': {description: Требуется аутентификация.}
+        '403': {description: Доступ запрещён.}
+        '404': {description: Объект не найден.}
+        '416':
+          description: Диапазон не пересекается с представлением.
+          headers:
+            Content-Range: {schema: {type: string}}
+        '429': {description: Превышен лимит запросов.}
+        '500': {description: Ошибка origin.}
+        '502': {description: Ошибка вышестоящего сервера origin.}
+        '503': {description: Origin временно недоступен.}
+        '504': {description: Таймаут вышестоящего сервера origin.}
+        default: {description: 'Другой статус HTTP, включая редирект с Location.'}

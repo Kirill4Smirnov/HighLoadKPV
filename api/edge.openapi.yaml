@@ -1,0 +1,82 @@
+openapi: 3.0.3
+info:
+  title: edge
+  version: 1.0.0
+  description: Публичная раздача контента по HTTPS, HTTP/1.1, HTTP/2 и HTTP/3.
+servers:
+  - url: https://{domain}
+    variables:
+      domain: {default: cdn.example.com, description: Подключённый домен CDN.}
+paths:
+  /{objectPath}:
+    get:
+      operationId: getObject
+      x-scenarios: [S1, S2]
+      description: >-
+        На входе используется исходный HTTP request-target. Переменная objectPath здесь
+        обозначает весь путь после первого слеша, включая вложенные сегменты. Строка запроса
+        передаётся как есть и входит в ключ. Поддерживается один byte-range. Запросы
+        с несколькими диапазонами обслуживаются полным ответом, если origin доступен.
+        При повторе GET учитывается новый запрос статистики.
+      parameters:
+        - name: objectPath
+          in: path
+          required: true
+          schema: {type: string}
+        - {name: Range, in: header, schema: {type: string}}
+        - {name: If-Range, in: header, schema: {type: string}}
+        - {name: If-None-Match, in: header, schema: {type: string}}
+        - {name: If-Modified-Since, in: header, schema: {type: string}}
+        - {name: Cache-Control, in: header, schema: {type: string}}
+        - {name: Accept-Encoding, in: header, schema: {type: string}}
+        - {name: Authorization, in: header, schema: {type: string}}
+        - {name: Cookie, in: header, schema: {type: string}}
+      responses:
+        '200':
+          $ref: '#/components/responses/Object'
+        '206':
+          description: Запрошенный диапазон.
+          headers:
+            Content-Range: {required: true, schema: {type: string}}
+            Accept-Ranges: {schema: {type: string}}
+            Content-Length: {schema: {type: integer, format: int64, minimum: 0}}
+            Cache-Control: {schema: {type: string}}
+            ETag: {schema: {type: string}}
+            Last-Modified: {schema: {type: string}}
+            Vary: {schema: {type: string}}
+            Age: {schema: {type: integer, minimum: 0}}
+            Content-Encoding: {schema: {type: string}}
+          content:
+            '*/*':
+              schema: {type: string, format: binary}
+        '304': {description: 'Представление не изменилось, тело отсутствует.'}
+        '400': {description: Некорректный запрос.}
+        '401': {description: Origin требует аутентификацию.}
+        '403': {description: Доступ запрещён правилами origin.}
+        '404': {description: Домен или объект не найден.}
+        '416':
+          description: Диапазон не пересекается с представлением.
+          headers:
+            Content-Range: {schema: {type: string}}
+        '429': {description: Превышен лимит запросов.}
+        '500': {description: Внутренняя ошибка CDN.}
+        '502': {description: Ошибка соединения или некорректный ответ origin.}
+        '503': {description: CDN или origin временно перегружен.}
+        '504': {description: Origin не успел ответить в срок.}
+        default: {description: 'Остальные ответы origin передаются согласно HTTP, с исходными статусом и телом, если они допустимы.'}
+components:
+  responses:
+    Object:
+      description: Полное представление.
+      headers:
+        Content-Length: {schema: {type: integer, format: int64, minimum: 0}}
+        Accept-Ranges: {schema: {type: string}}
+        Cache-Control: {schema: {type: string}}
+        ETag: {schema: {type: string}}
+        Last-Modified: {schema: {type: string}}
+        Vary: {schema: {type: string}}
+        Age: {schema: {type: integer, minimum: 0}}
+        Content-Encoding: {schema: {type: string}}
+      content:
+        '*/*':
+          schema: {type: string, format: binary}

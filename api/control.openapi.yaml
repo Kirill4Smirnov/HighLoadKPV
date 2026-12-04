@@ -1,0 +1,359 @@
+openapi: 3.0.3
+info:
+  title: control
+  version: 1.0.0
+  description: Управление CDN, чтение статистики и доставка настроек на edge.
+servers:
+  - url: https://control.cdn.example.com
+security:
+  - bearer: []
+paths:
+  /v1/domains/{domain}/purges:
+    parameters: [{$ref: '#/components/parameters/Domain'}]
+    post:
+      operationId: createPurge
+      x-scenarios: [S3]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Purge'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /v1/domains/{domain}/config:
+    parameters: [{$ref: '#/components/parameters/Domain'}]
+    put:
+      operationId: putConfig
+      x-scenarios: [S4a]
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Config'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+    get:
+      operationId: getConfig
+      x-scenarios: [S4a]
+      description: Текущая сохранённая версия сразу после PUT, из основной базы. Ключ TLS скрыт.
+      responses:
+        '200':
+          description: Текущая версия конфигурации.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, origin, ttlSeconds, tlsCertificatePem]
+                properties:
+                  version: {$ref: '#/components/schemas/Version'}
+                  origin: {type: string, format: uri}
+                  ttlSeconds: {type: integer, minimum: 0}
+                  tlsCertificatePem: {type: string}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /v1/pops/{popId}/mode:
+    put:
+      operationId: setPopMode
+      x-scenarios: [S4b]
+      description: Только для оператора CDN.
+      parameters:
+        - {name: popId, in: path, required: true, schema: {$ref: '#/components/schemas/PopId'}}
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PopMode'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /v1/operations/{operationId}:
+    get:
+      operationId: getOperation
+      x-scenarios: [S3, S4a, S4b]
+      parameters:
+        - {name: operationId, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Статус команды. Для завершённой операции возвращается отметка completedAt.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Operation'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /v1/pops:
+    get:
+      operationId: getFleet
+      x-scenarios: [S4c]
+      description: Только для оператора CDN.
+      responses:
+        '200':
+          description: Точки, их режим и состояние, рассчитанное по последним отчётам.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [popId, mode, state, lastSeenAt, appliedVersion]
+                  properties:
+                    popId: {$ref: '#/components/schemas/PopId'}
+                    mode: {type: string, enum: [enabled, disabled]}
+                    state: {type: string, enum: [serving, catching_up, offline, disabled]}
+                    lastSeenAt: {type: string, format: date-time, nullable: true}
+                    appliedVersion: {$ref: '#/components/schemas/Version'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /v1/domains/{domain}/stats:
+    get:
+      operationId: getStats
+      x-scenarios: [S5]
+      parameters:
+        - $ref: '#/components/parameters/Domain'
+        - {name: end, in: query, required: true, schema: {type: string, format: date-time}, description: 'Граница UTC, округлённая до часа. Окно — предыдущие 24 часа, правая граница исключается. Максимум — ближайшая верхняя часовая граница UTC.'}
+      responses:
+        '200':
+          description: Часовые итоги по классам статусов.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [end, generatedAt, buckets]
+                properties:
+                  end: {type: string, format: date-time}
+                  generatedAt: {type: string, format: date-time}
+                  buckets:
+                    type: array
+                    maxItems: 120
+                    items: {$ref: '#/components/schemas/StatsBucket'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+  /internal/v1/edge-sync:
+    post:
+      operationId: syncEdge
+      x-scenarios: [S3, S4a, S4b, S4c]
+      security:
+        - edgeCertificate: []
+      description: >-
+        Сертификат соединения привязан к popId. Запись прогресса монотонная.
+        Ответ содержит максимум 64 изменения в порядке версий. При необходимости
+        полной загрузки edge перестаёт принимать трафик, стирает кэш, листает снимок
+        и затем догоняет журнал от snapshotVersion. appliedVersion обновляется edge
+        только после успешного применения и сохранения изменений. Отчёт о здоровье
+        принимается только от текущей сессии точки и с новым reportNumber.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SyncRequest'}
+      responses:
+        '200':
+          description: Следующая страница изменений или снимка.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SyncReply'}
+        '410': {description: 'Курсор устарел, нужно начать полную загрузку со сбросом кэша.'}
+        '400': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+        '504': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+    edgeCertificate:
+      type: apiKey
+      in: header
+      name: X-Edge-Identity
+      description: >-
+        Заголовок заполняет только TLS-слой control из проверенного mTLS-сертификата.
+        Одноимённый заголовок, присланный клиентом, отбрасывается.
+  parameters:
+    Domain:
+      name: domain
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, maxLength: 253}
+      description: Домен в нижнем регистре, в форме ASCII (IDNA).
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: {type: string, format: uuid}
+      description: >-
+        Ключ уникален в пределах аккаунта. Тот же метод, путь и нормализованное тело
+        дают прежний ответ в течение срока хранения команды. Другой запрос с тем же ключом получает 409.
+  responses:
+    Accepted:
+      description: Команда сохранена в основной базе. Для повторного ключа возвращается та же квитанция.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [operationId, version, acceptedAt]
+            properties:
+              operationId: {type: string, format: uuid}
+              version: {$ref: '#/components/schemas/Version'}
+              acceptedAt: {type: string, format: date-time}
+    Conflict:
+      description: Идемпотентный ключ уже связан с другим запросом.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Error:
+      description: 400 неверный запрос, 401 нет авторизации, 403 нет прав, 404 нет ресурса, 429 лимит, 500 ошибка сервиса, 503 зависимость недоступна, 504 истёк дедлайн.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string, enum: [invalid, unauthenticated, forbidden, not_found, conflict, rate_limited, internal, unavailable, deadline]}
+        message: {type: string}
+    Version:
+      type: integer
+      format: int64
+      minimum: 0
+    PopId:
+      type: string
+      minLength: 1
+      maxLength: 32
+    Config:
+      type: object
+      additionalProperties: false
+      required: [origin, ttlSeconds, tlsCertificatePem, tlsPrivateKeyEnvelope]
+      properties:
+        origin: {type: string, format: uri, pattern: '^https://'}
+        ttlSeconds: {type: integer, minimum: 0, maximum: 31536000}
+        tlsCertificatePem: {type: string, maxLength: 32768}
+        tlsPrivateKeyEnvelope: {type: string, maxLength: 16384, description: Зашифрованный ключ TLS.}
+    Purge:
+      type: object
+      additionalProperties: false
+      required: [scope]
+      properties:
+        scope: {type: string, enum: [object, prefix, domain]}
+        target: {type: string, maxLength: 2048}
+      description: >-
+        Для object нужен точный нормализованный путь с необязательной query, для prefix —
+        префикс пути, для domain поле target отсутствует. Без query object очищает все варианты query
+        данного пути. Все диапазоны и Vary-варианты подходящего объекта становятся недействительными.
+    PopMode:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode: {type: string, enum: [enabled, disabled]}
+    Operation:
+      type: object
+      required: [operationId, version, acceptedAt, state, completedAt]
+      properties:
+        operationId: {type: string, format: uuid}
+        version: {$ref: '#/components/schemas/Version'}
+        acceptedAt: {type: string, format: date-time}
+        state: {type: string, enum: [pending, completed]}
+        completedAt: {type: string, format: date-time, nullable: true}
+    StatsBucket:
+      type: object
+      required: [hour, statusClass, requests, bytes, cacheHits, meanTtfbMs]
+      properties:
+        hour: {type: string, format: date-time}
+        statusClass: {type: integer, minimum: 1, maximum: 5}
+        requests: {type: integer, format: int64, minimum: 0}
+        bytes: {type: integer, format: int64, minimum: 0}
+        cacheHits: {type: integer, format: int64, minimum: 0}
+        meanTtfbMs: {type: number, minimum: 0, nullable: true, description: Среднее по запросам с первым байтом. Null при отсутствии таких запросов.}
+    SyncRequest:
+      type: object
+      required: [popId, sessionId, reportNumber, appliedVersion, state]
+      properties:
+        popId: {$ref: '#/components/schemas/PopId'}
+        sessionId: {type: string, format: uuid}
+        reportNumber: {type: integer, format: int64, minimum: 1}
+        appliedVersion: {$ref: '#/components/schemas/Version'}
+        state: {type: string, enum: [serving, catching_up, disabled]}
+        snapshotVersion: {$ref: '#/components/schemas/Version'}
+        afterDomain: {type: string, maxLength: 253}
+      description: snapshotVersion=0 начинает загрузку снимка, после чего используются версия и курсор из ответа.
+    SyncReply:
+      type: object
+      required: [headVersion, popMode, canServe, changes]
+      properties:
+        headVersion: {$ref: '#/components/schemas/Version'}
+        popMode: {$ref: '#/components/schemas/PopMode'}
+        canServe: {type: boolean, description: Точка может начать выдачу после регистрации и догонки.}
+        snapshotVersion: {$ref: '#/components/schemas/Version'}
+        afterDomain: {type: string, maxLength: 253, nullable: true}
+        changes:
+          type: array
+          maxItems: 64
+          items: {$ref: '#/components/schemas/Change'}
+    Change:
+      type: object
+      required: [version, kind, target, payload]
+      properties:
+        version: {$ref: '#/components/schemas/Version'}
+        kind: {type: string, enum: [purge, config, popMode]}
+        target: {type: string, description: Домен для purge/config или popId для popMode.}
+        payload:
+          oneOf:
+            - $ref: '#/components/schemas/Purge'
+            - $ref: '#/components/schemas/Config'
+            - $ref: '#/components/schemas/PopMode'

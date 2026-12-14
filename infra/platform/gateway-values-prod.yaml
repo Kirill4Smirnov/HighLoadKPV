@@ -1,6 +1,9 @@
 replicaCount: 3
 autoscaling: {enabled: false}
 labels: {istio: ingressgateway}
+podAnnotations:
+  prometheus.io/scrape: "false"
+  sidecar.istio.io/statsHistogramBuckets: '{"istio":[1,5,10,25,50,100,250,350,500,1000,2500,5000,10000]}'
 resources:
   requests: {cpu: 300m, memory: 320Mi}
 podDisruptionBudget:

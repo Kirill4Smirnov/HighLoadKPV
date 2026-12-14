@@ -189,6 +189,13 @@ paths:
   /internal/v1/edge-sync:
     post:
       operationId: syncEdge
+      servers:
+        - url: https://sync.cdn.example.com
+      parameters:
+        - in: header
+          name: X-CDN-Link
+          description: При RTT свыше 80 мс точка выбирает distant без повтора.
+          schema: {type: string, enum: [near, distant], default: near}
       x-scenarios: [S3, S4a, S4b, S4c]
       security:
         - edgeCertificate: []
@@ -240,7 +247,7 @@ components:
       in: header
       name: X-Edge-Identity
       description: >-
-        Заголовок заполняет только TLS-слой control из проверенного mTLS-сертификата.
+        Шлюз подставляет URI SAN проверенного mTLS-сертификата точки.
         Одноимённый заголовок, присланный клиентом, отбрасывается.
   parameters:
     Domain:

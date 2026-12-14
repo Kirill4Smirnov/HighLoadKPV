@@ -1,0 +1,33 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cdn-gateway
+  labels: {release: monitoring}
+spec:
+  namespaceSelector: {matchNames: [istio-ingress]}
+  selector:
+    matchLabels: {istio: ingressgateway, app: ingress-gateway}
+  podMetricsEndpoints:
+    - port: http-envoy-prom
+      path: /stats/prometheus
+      interval: 15s
+      relabelings:
+        - {targetLabel: cdn_source, replacement: gateway}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cdn-cloud
+  labels: {release: monitoring}
+spec:
+  namespaceSelector: {matchNames: [cdn]}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: cdn-cloud}
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: In, values: [control, stats-worker]}
+  podMetricsEndpoints:
+    - port: mesh-metrics
+      path: /stats/prometheus
+      interval: 15s
+      relabelings:
+        - {targetLabel: cdn_source, replacement: cloud}

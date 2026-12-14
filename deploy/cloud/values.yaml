@@ -1,9 +1,15 @@
-mesh: true
 spread: false
-podMonitor: true
 controlHost: control.cdn.example.com
 gatewaySelector: ingressgateway
-gatewayRoute: true
+syncHost: sync.cdn.example.com
+apiRoutes:
+  - {name: create-purge, method: POST, path: "/v1/domains/[^/]+/purges", timeout: 250ms}
+  - {name: put-config, method: PUT, path: "/v1/domains/[^/]+/config", timeout: 350ms}
+  - {name: set-pop-mode, method: PUT, path: "/v1/pops/[^/]+/mode", timeout: 350ms}
+  - {name: get-operation, method: GET, path: "/v1/operations/[^/]+", timeout: 350ms}
+  - {name: get-stats, method: GET, path: "/v1/domains/[^/]+/stats", timeout: 1s}
+  - {name: get-fleet, method: GET, path: /v1/pops, timeout: 350ms}
+  - {name: get-config, method: GET, path: "/v1/domains/[^/]+/config", timeout: 350ms}
 services:
   control:
     enabled: true

@@ -1,66 +1,127 @@
 {{- if .Values.services.control.enabled }}
-{{- $control := printf "%s-control" .Release.Name }}
----
+{{- $name := printf "%s-control" .Release.Name }}
+{{- $host := printf "%s.%s.svc.cluster.local" $name .Release.Namespace }}
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ $control }}
+  name: {{ $name }}
 spec:
   selector:
     app.kubernetes.io/name: control
     app.kubernetes.io/instance: {{ .Release.Name }}
   ports:
-    - {name: tls-control, port: 443, targetPort: tls-control}
-{{- if .Values.gatewayRoute }}
+    - {name: http-control, port: 8080, targetPort: http-control}
 ---
 apiVersion: networking.istio.io/v1
 kind: Gateway
 metadata:
-  name: {{ $control }}
+  name: {{ $name }}
 spec:
-  selector:
-    istio: {{ .Values.gatewaySelector }}
+  selector: {istio: {{ .Values.gatewaySelector }}}
   servers:
-    - port: {number: 443, name: tls-control, protocol: TLS}
-      tls: {mode: PASSTHROUGH}
-      hosts: [{{ printf "%s/%s" .Release.Namespace .Values.controlHost | quote }}]
+    - port: {number: 443, name: https-api, protocol: HTTPS}
+      tls: {mode: SIMPLE, credentialName: cdn-api-tls}
+      hosts: ["{{ .Release.Namespace }}/{{ .Values.controlHost }}"]
+    - port: {number: 443, name: https-sync, protocol: HTTPS}
+      tls: {mode: MUTUAL, credentialName: cdn-sync-tls}
+      hosts: ["{{ .Release.Namespace }}/{{ .Values.syncHost }}"]
 ---
 apiVersion: networking.istio.io/v1
 kind: VirtualService
 metadata:
-  name: {{ $control }}
+  name: {{ $name }}
 spec:
   hosts: [{{ .Values.controlHost | quote }}]
-  gateways: [{{ $control }}]
-  tls:
-    - match:
-        - port: 443
-          sniHosts: [{{ .Values.controlHost | quote }}]
+  gateways: [{{ $name }}]
+  http:
+    {{- range .Values.apiRoutes }}
+    - name: {{ .name }}
+      match:
+        - method: {exact: {{ .method }}}
+          uri: {regex: {{ .path | quote }}}
+      headers:
+        request:
+          remove: [x-edge-identity]
+      timeout: {{ .timeout }}
+      retries: {attempts: 0}
       route:
-        - destination:
-            host: {{ printf "%s.%s.svc.cluster.local" $control .Release.Namespace }}
-            port: {number: 443}
-{{- end }}
-{{- if .Values.mesh }}
+        - destination: {host: {{ $host }}, port: {number: 8080}}
+    {{- end }}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ $name }}-sync
+spec:
+  hosts: [{{ .Values.syncHost | quote }}]
+  gateways: [{{ $name }}]
+  http:
+    {{- range $link := list "distant" "near" }}
+    - name: sync-{{ $link }}
+      match:
+        - method: {exact: POST}
+          uri: {exact: /internal/v1/edge-sync}
+          {{- if eq $link "distant" }}
+          headers:
+            x-cdn-link: {exact: distant}
+          {{- end }}
+      headers:
+        request:
+          set:
+            x-edge-identity: "%DOWNSTREAM_PEER_URI_SAN%"
+      timeout: 250ms
+      {{- if eq $link "distant" }}
+      retries: {attempts: 0}
+      {{- else }}
+      retries:
+        attempts: 1
+        perTryTimeout: 120ms
+        retryOn: "connect-failure,reset,503,504"
+        backoff: 10ms
+      {{- end }}
+      route:
+        - destination: {host: {{ $host }}, port: {number: 8080}}
+    {{- end }}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ $name }}
+spec:
+  host: {{ $host }}
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    loadBalancer: {simple: LEAST_REQUEST}
+    connectionPool:
+      tcp: {maxConnections: 256}
+      http: {http1MaxPendingRequests: 64, http2MaxRequests: 256}
+    outlierDetection:
+      consecutive5xxErrors: 5
+      interval: 5s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 33
 ---
 apiVersion: security.istio.io/v1
-kind: PeerAuthentication
+kind: AuthorizationPolicy
 metadata:
-  name: {{ $control }}
+  name: {{ $name }}
 spec:
   selector:
     matchLabels:
       app.kubernetes.io/name: control
       app.kubernetes.io/instance: {{ .Release.Name }}
-  mtls: {mode: STRICT}
+  action: ALLOW
+  rules:
+    - from:
+        - source:
+            principals: ["cluster.local/ns/istio-ingress/sa/ingress-gateway"]
+      to:
+        - operation: {ports: ["8080"]}
+{{- end }}
 ---
-apiVersion: networking.istio.io/v1
-kind: DestinationRule
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
 metadata:
-  name: {{ $control }}
+  name: {{ .Release.Name }}-strict
 spec:
-  host: {{ printf "%s.%s.svc.cluster.local" $control .Release.Namespace }}
-  trafficPolicy:
-    tls: {mode: ISTIO_MUTUAL}
-{{- end }}
-{{- end }}
+  mtls: {mode: STRICT}

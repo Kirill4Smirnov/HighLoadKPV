@@ -1,0 +1,36 @@
+kubeApiServer: {enabled: false}
+kubelet: {enabled: false}
+kubeDns: {enabled: false}
+coreDns: {enabled: false}
+crds: {enabled: true}
+defaultRules: {create: false}
+grafana: {enabled: false}
+alertmanager: {enabled: false}
+nodeExporter: {enabled: false}
+kubeStateMetrics: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeProxy: {enabled: false}
+prometheusOperator:
+  enabled: true
+  resources:
+    requests: {cpu: 100m, memory: 192Mi}
+prometheus:
+  enabled: true
+  prometheusSpec:
+    replicas: 1
+    retention: 2d
+    retentionSize: 8GB
+    podAntiAffinity: ""
+    podAntiAffinityTopologyKey: topology.kubernetes.io/zone
+    podMonitorSelector:
+      matchLabels: {release: monitoring}
+    ruleSelector:
+      matchLabels: {release: monitoring}
+    podMonitorNamespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: cdn-edge}
+    resources:
+      requests: {cpu: 350m, memory: 768Mi}
+    storageSpec:
+      emptyDir: {sizeLimit: 10Gi}

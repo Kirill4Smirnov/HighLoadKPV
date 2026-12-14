@@ -1,4 +1,3 @@
-podMonitor: false
 services:
   control:
     replicas: 2

@@ -16,11 +16,16 @@ prometheus:
   enabled: true
   prometheusSpec:
     replicas: 2
-    retention: 7d
-    retentionSize: 80GB
+    retention: 35d
+    retentionSize: 250GB
     podAntiAffinity: "hard"
     podAntiAffinityTopologyKey: topology.kubernetes.io/zone
-    podMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelector:
+      matchLabels: {release: monitoring}
+    ruleSelector:
+      matchLabels: {release: monitoring}
+    alertingEndpoints:
+      - {name: alertmanager, namespace: monitoring, port: web, apiVersion: v2}
     resources:
       requests: {cpu: 750m, memory: 3Gi}
     storageSpec:
@@ -30,4 +35,4 @@ prometheus:
           accessModes: [ReadWriteOnce]
           resources:
             requests:
-              storage: 100Gi
+              storage: 300Gi

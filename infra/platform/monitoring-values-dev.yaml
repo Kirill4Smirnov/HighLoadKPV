@@ -20,7 +20,12 @@ prometheus:
     retentionSize: 8GB
     podAntiAffinity: ""
     podAntiAffinityTopologyKey: topology.kubernetes.io/zone
-    podMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelector:
+      matchLabels: {release: monitoring}
+    ruleSelector:
+      matchLabels: {release: monitoring}
+    alertingEndpoints:
+      - {name: alertmanager, namespace: monitoring, port: web, apiVersion: v2}
     resources:
       requests: {cpu: 350m, memory: 768Mi}
     storageSpec:

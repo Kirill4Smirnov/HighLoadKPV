@@ -1,0 +1,95 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: cdn-purge
+  labels: {release: monitoring}
+spec:
+  groups:
+    - name: cdn.purge
+      interval: 1m
+      rules:
+        # 75 s cover five scrapes, i.e. four deltas per minute. Sum after rate to handle restarts.
+        - record: cdn:api:rate75s
+          expr: |
+            sum by (response_code) (
+              rate(istio_requests_total{cdn_source="gateway",reporter="source",scenario=~"S3|S4|S3_S4",response_code=~"2..|3..|429|5..|0"}[75s])
+            )
+        - record: cdn:purge_gateway:rate75s
+          expr: |
+            sum by (le) (
+              rate(istio_request_duration_milliseconds_bucket{cdn_source="gateway",reporter="source",scenario="S3",le=~"5000|5000[.]0|[+]Inf"}[75s])
+            )
+        - record: cdn:purge_completion:rate75s
+          expr: |
+            sum by (le) (
+              rate(cdn_command_seconds_bucket{cdn_source="cloud",kind="purge",le=~"5|5[.]0|[+]Inf"}[75s])
+            )
+
+        # Moscow time. The minute ending at midnight belongs to the preceding month.
+        - record: cdn:month
+          expr: month(vector(time() + 10800 - 1))
+        - record: cdn:api:requests_month
+          expr: |
+            60 * sum_over_time((
+              last_over_time(cdn:api:rate75s[1m])
+              and on() (month(vector(time() + 10800 - 1)) == scalar(cdn:month @ end()))
+            )[31d:1m])
+        - record: cdn:api:bad_ratio_month
+          expr: |
+            (sum(cdn:api:requests_month{response_code=~"429|5..|0"}) or vector(0))
+            / (sum(cdn:api:requests_month) > 0)
+
+        # The gateway ends the HTTP exchange at 202. Only control observes the final ACK.
+        - record: cdn:purge_gateway:slow_ratio30d
+          expr: |
+            1 - sum(sum_over_time(cdn:purge_gateway:rate75s{le=~"5000|5000[.]0"}[30d]))
+            / (sum(sum_over_time(cdn:purge_gateway:rate75s{le="+Inf"}[30d])) > 0)
+        - record: cdn:purge_completion:slow_ratio30d
+          expr: |
+            1 - sum(sum_over_time(cdn:purge_completion:rate75s{le=~"5|5[.]0"}[30d]))
+            / (sum(sum_over_time(cdn:purge_completion:rate75s{le="+Inf"}[30d])) > 0)
+
+        - record: cdn:api:bad_ratio1h
+          expr: |
+            (sum(sum_over_time(cdn:api:rate75s{response_code=~"429|5..|0"}[1h])) or vector(0))
+            / (sum(sum_over_time(cdn:api:rate75s[1h])) > 0)
+        - record: cdn:api:bad_ratio5m
+          expr: |
+            (sum(sum_over_time(cdn:api:rate75s{response_code=~"429|5..|0"}[5m])) or vector(0))
+            / (sum(sum_over_time(cdn:api:rate75s[5m])) > 0)
+        - record: cdn:purge_gateway:slow_ratio1h
+          expr: |
+            1 - sum(sum_over_time(cdn:purge_gateway:rate75s{le=~"5000|5000[.]0"}[1h]))
+            / (sum(sum_over_time(cdn:purge_gateway:rate75s{le="+Inf"}[1h])) > 0)
+        - record: cdn:purge_gateway:slow_ratio5m
+          expr: |
+            1 - sum(sum_over_time(cdn:purge_gateway:rate75s{le=~"5000|5000[.]0"}[5m]))
+            / (sum(sum_over_time(cdn:purge_gateway:rate75s{le="+Inf"}[5m])) > 0)
+        - record: cdn:purge_completion:slow_ratio1h
+          expr: |
+            1 - sum(sum_over_time(cdn:purge_completion:rate75s{le=~"5|5[.]0"}[1h]))
+            / (sum(sum_over_time(cdn:purge_completion:rate75s{le="+Inf"}[1h])) > 0)
+        - record: cdn:purge_completion:slow_ratio5m
+          expr: |
+            1 - sum(sum_over_time(cdn:purge_completion:rate75s{le=~"5|5[.]0"}[5m]))
+            / (sum(sum_over_time(cdn:purge_completion:rate75s{le="+Inf"}[5m])) > 0)
+
+        - alert: CdnApiAvailabilityFastBurn
+          expr: |
+            cdn:api:bad_ratio1h > 14.4 * 0.001
+            and cdn:api:bad_ratio5m > 14.4 * 0.001
+          labels: {severity: page}
+          annotations:
+            summary: "S3/S4. API очистки и настроек расходует бюджет доступности быстрее нормы в 14,4 раза"
+            description: "Доля 5xx, обрывов и 429 выше 1,44 % за час и за 5 минут. Проверьте шлюз и готовность control."
+        - alert: CdnPurgeLatencyFastBurn
+          expr: |
+            (cdn:purge_completion:slow_ratio1h > 14.4 * 0.01
+             and cdn:purge_completion:slow_ratio5m > 14.4 * 0.01)
+            or
+            (cdn:purge_gateway:slow_ratio1h > 14.4 * 0.01
+             and cdn:purge_gateway:slow_ratio5m > 14.4 * 0.01)
+          labels: {severity: page}
+          annotations:
+            summary: "S3. Очистка кэша дольше 5 секунд расходует бюджет задержки"
+            description: "Доля превышений выше 14,4 % за час и за 5 минут. Сравните время ответа шлюза с ожиданием ACK в control."

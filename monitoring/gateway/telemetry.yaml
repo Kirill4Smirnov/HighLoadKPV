@@ -1,0 +1,22 @@
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: cdn-scenarios
+  namespace: istio-ingress
+spec:
+  selector:
+    matchLabels: {istio: ingressgateway, app: ingress-gateway}
+  metrics:
+    - providers: [{name: prometheus}]
+      overrides:
+        - match: {metric: ALL_METRICS, mode: CLIENT}
+          tagOverrides:
+            scenario:
+              operation: UPSERT
+              value: >-
+                request.method == 'POST' && request.url_path.matches('^/v1/domains/[^/]+/purges$') ? 'S3' :
+                request.method == 'GET' && request.url_path.matches('^/v1/operations/[^/]+$') ? 'S3_S4' :
+                ((request.method == 'GET' && request.url_path == '/v1/pops') ||
+                (request.method == 'PUT' && request.url_path.matches('^/v1/pops/[^/]+/mode$')) ||
+                (request.method in ['GET', 'PUT'] && request.url_path.matches('^/v1/domains/[^/]+/config$')))
+                ? 'S4' : 'other'

@@ -23,15 +23,15 @@ spec:
       labels:
         app.kubernetes.io/name: {{ $name }}
         app.kubernetes.io/instance: {{ $.Release.Name }}
-        sidecar.istio.io/inject: {{ $.Values.mesh | quote }}
-      {{- if $.Values.mesh }}
+        app: {{ $name }}
+        version: {{ $.Chart.AppVersion | quote }}
+        sidecar.istio.io/inject: "true"
       annotations:
         sidecar.istio.io/nativeSidecar: "true"
         proxy.istio.io/config: '{"holdApplicationUntilProxyStarts":true,"terminationDrainDuration":"10s"}'
         prometheus.io/scrape: "true"
         prometheus.io/port: "8081"
         prometheus.io/path: /metrics
-      {{- end }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 75
@@ -65,18 +65,22 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: ["ALL"]}
-          {{- if $svc.extraEnv }}
-          env: {{ toYaml $svc.extraEnv | nindent 12 }}
-          {{- end }}
+          env:
+            {{- if eq $name "control" }}
+            - {name: CDN_HTTP_LISTEN, value: ":8080"}
+            - {name: CDN_EDGE_IDENTITY_HEADER, value: X-Edge-Identity}
+            {{- end }}
+            - {name: CDN_METRICS_LISTEN, value: ":8081"}
+            {{- with $svc.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           envFrom:
             - secretRef: {name: {{ $svc.secret }}}
           ports:
             - {name: health, containerPort: 8081}
-            {{- if $.Values.mesh }}
             - {name: mesh-metrics, containerPort: 15020}
-            {{- end }}
             {{- if eq $name "control" }}
-            - {name: tls-control, containerPort: 8443}
+            - {name: http-control, containerPort: 8080}
             {{- end }}
           volumeMounts:
             - {name: credentials, mountPath: /etc/cdn/credentials, readOnly: true}
@@ -137,22 +141,6 @@ spec:
     matchLabels:
       app.kubernetes.io/name: {{ $name }}
       app.kubernetes.io/instance: {{ $.Release.Name }}
-{{- end }}
-{{- if $.Values.podMonitor }}
----
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: {{ $full }}
-spec:
-  selector:
-    matchLabels:
-      app.kubernetes.io/name: {{ $name }}
-      app.kubernetes.io/instance: {{ $.Release.Name }}
-  podMetricsEndpoints:
-    - port: {{ if $.Values.mesh }}mesh-metrics{{ else }}health{{ end }}
-      path: {{ if $.Values.mesh }}/stats/prometheus{{ else }}/metrics{{ end }}
-      interval: 30s
 {{- end }}
 {{- end }}
 {{- end }}

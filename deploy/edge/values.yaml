@@ -1,3 +1,5 @@
+syncHost: sync.cdn.example.com
+syncLink: near
 replicas: 1
 popId: dev
 secret: cdn-edge

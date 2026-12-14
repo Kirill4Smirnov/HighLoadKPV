@@ -1,0 +1,61 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: cdn-edge-prod
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - {pop: moscow, link: near}
+          - {pop: spb, link: near}
+          - {pop: nizhny-novgorod, link: near}
+          - {pop: kazan, link: near}
+          - {pop: samara, link: near}
+          - {pop: rostov, link: near}
+          - {pop: krasnodar, link: near}
+          - {pop: ekaterinburg, link: near}
+          - {pop: chelyabinsk, link: near}
+          - {pop: novosibirsk, link: near}
+          - {pop: krasnoyarsk, link: distant}
+          - {pop: vladivostok, link: distant}
+          - {pop: minsk, link: near}
+          - {pop: brest, link: near}
+          - {pop: astana, link: near}
+          - {pop: almaty, link: distant}
+          - {pop: tashkent, link: distant}
+          - {pop: yerevan, link: near}
+          - {pop: tbilisi, link: near}
+          - {pop: belgrade, link: near}
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  template:
+    metadata:
+      name: 'cdn-edge-{{ .pop }}'
+    spec:
+      project: cdn-edge-prod
+      destination:
+        server: 'https://{{ .pop }}.pop.cdn.example.com'
+        namespace: cdn-edge
+      sources:
+        - repoURL: https://github.com/Kirill4Smirnov/HighLoadKPV.git
+          targetRevision: 177571b6965bd94ca65ed0b80175924d9c3dcc6a
+          path: deploy/edge
+          helm:
+            releaseName: cdn-edge
+            valueFiles: [values-prod.yaml]
+            parameters:
+              - {name: popId, value: '{{ .pop }}'}
+              - {name: syncLink, value: '{{ .link }}'}
+        - repoURL: https://github.com/Kirill4Smirnov/HighLoadKPV.git
+          targetRevision: 177571b6965bd94ca65ed0b80175924d9c3dcc6a
+          path: monitoring/scrape/edge
+      ignoreDifferences:
+        - group: coordination.k8s.io
+          kind: Lease
+          name: cdn-edge-edge
+          jsonPointers: [/spec]
+      syncPolicy:
+        syncOptions: [RespectIgnoreDifferences=true]

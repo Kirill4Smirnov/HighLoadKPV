@@ -1,0 +1,64 @@
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: Fast HTTP acceptance does not hide slow ACKs
+    interval: 15s
+    input_series:
+      - series: 'istio_requests_total{cdn_source="gateway",reporter="source",scenario="S3",response_code="202"}'
+        values: '0+98x240'
+      - series: 'istio_requests_total{cdn_source="gateway",reporter="source",scenario="S4",response_code="429"}'
+        values: '0+2x240'
+      - series: 'istio_requests_total{cdn_source="gateway",reporter="source",scenario="other",response_code="200"}'
+        values: '0+1000x240'
+      - series: 'istio_requests_total{cdn_source="cloud",reporter="destination",scenario="S3",response_code="202"}'
+        values: '0+1000x240'
+      - series: 'istio_request_duration_milliseconds_bucket{cdn_source="gateway",reporter="source",scenario="S3",le="5000"}'
+        values: '0+98x240'
+      - series: 'istio_request_duration_milliseconds_bucket{cdn_source="gateway",reporter="source",scenario="S3",le="+Inf"}'
+        values: '0+98x240'
+      - series: 'cdn_command_seconds_bucket{cdn_source="cloud",kind="purge",le="5"}'
+        values: '0+75x240'
+      - series: 'cdn_command_seconds_bucket{cdn_source="cloud",kind="purge",le="+Inf"}'
+        values: '0+100x240'
+    promql_expr_test:
+      - expr: round(cdn:api:bad_ratio_month * 10000)
+        eval_time: 1h
+        exp_samples: [{labels: '{}', value: 200}]
+      - expr: cdn:purge_gateway:slow_ratio30d
+        eval_time: 1h
+        exp_samples: [{labels: 'cdn:purge_gateway:slow_ratio30d{}', value: 0}]
+      - expr: round(cdn:purge_completion:slow_ratio30d * 100)
+        eval_time: 1h
+        exp_samples: [{labels: '{}', value: 25}]
+      - expr: count(ALERTS{alertstate="firing",severity="page",alertname=~"CdnApiAvailabilityFastBurn|CdnPurgeLatencyFastBurn"})
+        eval_time: 1h
+        exp_samples: [{labels: '{}', value: 2}]
+  - name: A burst in the last minute alone cannot page
+    interval: 15s
+    input_series:
+      - series: 'istio_requests_total{cdn_source="gateway",reporter="source",scenario="S3",response_code="202"}'
+        values: '0+100x236 23600+0x3'
+      - series: 'istio_requests_total{cdn_source="gateway",reporter="source",scenario="S3",response_code="503"}'
+        values: '0+0x236 50+50x3'
+      - series: 'istio_request_duration_milliseconds_bucket{cdn_source="gateway",reporter="source",scenario="S3",le="5000"}'
+        values: '0+100x236 23600+0x3'
+      - series: 'istio_request_duration_milliseconds_bucket{cdn_source="gateway",reporter="source",scenario="S3",le="+Inf"}'
+        values: '0+100x240'
+    promql_expr_test:
+      - expr: count(cdn:api:bad_ratio5m > 0.0144)
+        eval_time: 1h
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: count(cdn:purge_gateway:slow_ratio5m > 0.144)
+        eval_time: 1h
+        exp_samples: [{labels: '{}', value: 1}]
+      - expr: ALERTS
+        eval_time: 1h
+        exp_samples: []
+  - name: A quiet interval does not produce an SLI or a page
+    interval: 15s
+    input_series:
+      - series: 'istio_requests_total{cdn_source="gateway",reporter="source",scenario="S3",response_code="202"}'
+        values: '1+0x20'
+    promql_expr_test:
+      - {expr: 'cdn:api:bad_ratio_month', eval_time: 5m, exp_samples: []}
+      - {expr: 'ALERTS', eval_time: 5m, exp_samples: []}

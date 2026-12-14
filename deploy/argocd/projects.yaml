@@ -1,0 +1,123 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cdn-cloud-dev
+  namespace: argocd
+spec:
+  sourceRepos: ["https://github.com/Kirill4Smirnov/HighLoadKPV.git"]
+  destinations:
+    - {server: "https://dev.k8s.cdn.example.com", namespace: cdn}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: "apps", kind: Deployment}
+    - {group: "networking.istio.io", kind: Gateway}
+    - {group: "networking.istio.io", kind: VirtualService}
+    - {group: "networking.istio.io", kind: DestinationRule}
+    - {group: "security.istio.io", kind: PeerAuthentication}
+    - {group: "security.istio.io", kind: AuthorizationPolicy}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cdn-cloud-prod
+  namespace: argocd
+spec:
+  sourceRepos: ["https://github.com/Kirill4Smirnov/HighLoadKPV.git"]
+  destinations:
+    - {server: "https://prod.k8s.cdn.example.com", namespace: cdn}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: "apps", kind: Deployment}
+    - {group: "networking.istio.io", kind: Gateway}
+    - {group: "networking.istio.io", kind: VirtualService}
+    - {group: "networking.istio.io", kind: DestinationRule}
+    - {group: "security.istio.io", kind: PeerAuthentication}
+    - {group: "security.istio.io", kind: AuthorizationPolicy}
+    - {group: "autoscaling", kind: HorizontalPodAutoscaler}
+    - {group: "policy", kind: PodDisruptionBudget}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cdn-edge-dev
+  namespace: argocd
+spec:
+  sourceRepos: ["https://github.com/Kirill4Smirnov/HighLoadKPV.git"]
+  destinations:
+    - {server: "https://dev.k8s.cdn.example.com", namespace: cdn-edge}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: "", kind: ServiceAccount}
+    - {group: "apps", kind: Deployment}
+    - {group: "monitoring.coreos.com", kind: PodMonitor}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cdn-edge-prod
+  namespace: argocd
+spec:
+  sourceRepos: ["https://github.com/Kirill4Smirnov/HighLoadKPV.git"]
+  destinations:
+    - {server: "https://moscow.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://spb.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://nizhny-novgorod.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://kazan.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://samara.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://rostov.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://krasnodar.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://ekaterinburg.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://chelyabinsk.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://novosibirsk.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://krasnoyarsk.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://vladivostok.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://minsk.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://brest.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://astana.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://almaty.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://tashkent.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://yerevan.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://tbilisi.pop.cdn.example.com", namespace: cdn-edge}
+    - {server: "https://belgrade.pop.cdn.example.com", namespace: cdn-edge}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: "", kind: ServiceAccount}
+    - {group: "apps", kind: Deployment}
+    - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "policy", kind: PodDisruptionBudget}
+    - {group: "coordination.k8s.io", kind: Lease}
+    - {group: "rbac.authorization.k8s.io", kind: Role}
+    - {group: "rbac.authorization.k8s.io", kind: RoleBinding}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cdn-telemetry
+  namespace: argocd
+spec:
+  sourceRepos: ["https://github.com/Kirill4Smirnov/HighLoadKPV.git"]
+  destinations:
+    - {server: "https://dev.k8s.cdn.example.com", namespace: istio-ingress}
+    - {server: "https://prod.k8s.cdn.example.com", namespace: istio-ingress}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "telemetry.istio.io", kind: Telemetry}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: cdn-monitoring
+  namespace: argocd
+spec:
+  sourceRepos: ["https://github.com/Kirill4Smirnov/HighLoadKPV.git"]
+  destinations:
+    - {server: "https://dev.k8s.cdn.example.com", namespace: monitoring}
+    - {server: "https://prod.k8s.cdn.example.com", namespace: monitoring}
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "monitoring.coreos.com", kind: PrometheusRule}

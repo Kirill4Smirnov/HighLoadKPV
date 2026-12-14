@@ -10,12 +10,12 @@ istio_version="$(awk -F '"' '/istio_version += /{print $2}' infra/platform/main.
 prom_version="$(awk -F '"' '/chart += "kube-prometheus-stack"/{getline; print $2}' infra/platform/main.tf)"
 istio_repo=https://istio-release.storage.googleapis.com/charts
 prom_repo=https://prometheus-community.github.io/helm-charts
-crd_catalog='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 mkdir -p "$work/charts"
 
 terraform version | head -n 1
 helm version --short
 kubeconform -v
+istioctl version --remote=false
 terraform fmt -check -recursive infra
 
 for layer in terraform platform; do
@@ -67,11 +67,17 @@ if [ ! -f "$prom" ]; then
   helm pull kube-prometheus-stack --repo "$prom_repo" --version "$prom_version" --destination "$work/charts"
 fi
 
+helm lint "$base" --kube-version "$k8s"
 helm template istio-base "$base" --namespace istio-system --kube-version "$k8s" --include-crds > "$work/istio-base.yaml"
 for env in dev prod; do
+  helm lint "$pilot" --kube-version "$k8s" -f "infra/platform/istiod-values-$env.yaml"
+  helm lint "$gateway" --kube-version "$k8s" -f "infra/platform/gateway-values-$env.yaml" --set-string service.loadBalancerIP=192.0.2.40
+  helm lint "$prom" --kube-version "$k8s" -f "infra/platform/monitoring-values-$env.yaml"
   for chart in edge cloud; do
+    namespace=cdn
+    if [ "$chart" = edge ]; then namespace=cdn-edge; fi
     helm lint "deploy/$chart" --kube-version "$k8s" -f "deploy/$chart/values-$env.yaml"
-    helm template "cdn-$chart" "deploy/$chart" --namespace cdn --kube-version "$k8s" \
+    helm template "cdn-$chart" "deploy/$chart" --namespace "$namespace" --kube-version "$k8s" \
       -f "deploy/$chart/values-$env.yaml" > "$work/$chart-$env.yaml"
   done
   helm template istiod "$pilot" --namespace istio-system --kube-version "$k8s" \
@@ -80,17 +86,46 @@ for env in dev prod; do
     -f "infra/platform/gateway-values-$env.yaml" --set-string service.loadBalancerIP=192.0.2.40 > "$work/gateway-$env.yaml"
   helm template monitoring "$prom" --namespace monitoring --kube-version "$k8s" --include-crds \
     -f "infra/platform/monitoring-values-$env.yaml" > "$work/monitoring-$env.yaml"
+  istioctl analyze --use-kube=false -n cdn "$work/cloud-$env.yaml" "$work/gateway-$env.yaml" monitoring/gateway/telemetry.yaml
+  ruby scripts/inject.rb "$work" "$env"
 done
+
+helm lint "$prom" --kube-version "$k8s" -f infra/colo/monitoring-values.yaml
+helm template monitoring "$prom" --namespace monitoring --kube-version "$k8s" --include-crds \
+  -f infra/colo/monitoring-values.yaml > "$work/monitoring-pop.yaml"
 
 helm lint deploy/cloud --kube-version "$k8s" -f deploy/cloud/values-dr.yaml
 helm template cdn-cloud deploy/cloud --namespace cdn --kube-version "$k8s" \
   -f deploy/cloud/values-dr.yaml > "$work/cloud-dr.yaml"
 
-kubeconform -strict -summary -kubernetes-version "$k8s" -schema-location default -schema-location "$crd_catalog" \
-  "$work/edge-dev.yaml" "$work/edge-prod.yaml" "$work/cloud-dev.yaml" "$work/cloud-prod.yaml" "$work/cloud-dr.yaml"
+ruby scripts/check-sites.rb "$work" "$k8s"
+
+# Generate strict schemas from the CRDs of the same releases we just rendered.
+argo="${CDN_ARGO_CRDS:-$work/argo}"
+extensions="${CDN_APIEXTENSIONS_SCHEMA:-$work/apiextensions.json}"
+if [ -z "${CDN_ARGO_CRDS:-}" ]; then
+  mkdir "$argo"
+  for kind in application applicationset appproject; do
+    curl -fsSL --retry 3 "https://raw.githubusercontent.com/argoproj/argo-cd/v3.2.3/manifests/crds/$kind-crd.yaml" -o "$argo/$kind.yaml"
+  done
+fi
+if [ -z "${CDN_APIEXTENSIONS_SCHEMA:-}" ]; then
+  curl -fsSL --retry 3 "https://raw.githubusercontent.com/kubernetes/kubernetes/v$k8s/api/openapi-spec/v3/apis__apiextensions.k8s.io__v1_openapi.json" -o "$extensions"
+fi
+ruby scripts/crd-schemas.rb "$work/schemas" "$extensions" "$work/istio-base.yaml" "$work/monitoring-prod.yaml" "$argo"/*.yaml
+cache="${CDN_SCHEMA_CACHE:-$work/cache}"
+mkdir -p "$cache"
+kubeconform -strict -summary -cache "$cache" -kubernetes-version "$k8s" \
+  -schema-location "$work/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+  -schema-location default "$work"/*.yaml deploy/argocd monitoring
 
 ruby scripts/check-platform.rb "$work"
 python3 scripts/clickhouse-ddl.py > "$work/clickhouse-dev.sql"
 python3 scripts/clickhouse-ddl.py --cluster default > "$work/clickhouse-prod.sql"
 bash -n infra/colo/edge-node.sh
 bash -n infra/colo/novosibirsk/cdn-pg-backup
+ruby scripts/check-operations.rb "$work"
+promtool --version
+promtool check rules "$work/rules.yaml"
+cp tests/operations.yaml "$work/tests.yaml"
+promtool test rules "$work/tests.yaml" "$work/calendar.yaml"

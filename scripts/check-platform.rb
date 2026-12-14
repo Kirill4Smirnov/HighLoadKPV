@@ -1,19 +1,4 @@
-require 'json'
-require 'yaml'
-
-def assert(condition, message)
-  abort message unless condition
-end
-
-def read_objects(dir, name)
-  YAML.load_stream(File.read(File.join(dir, "#{name}.yaml"))).compact
-end
-
-def find(objects, kind, name = nil)
-  objects.find do |object|
-    object['kind'] == kind && (name.nil? || object.dig('metadata', 'name') == name)
-  end || abort("Missing #{kind} #{name}")
-end
+require_relative 'manifests'
 
 def request(container)
   settings = container.fetch('resources').fetch('requests')
@@ -22,10 +7,6 @@ def request(container)
   milli_cpu = cpu.end_with?('m') ? cpu.to_i : (cpu.to_f * 1000).round
   mem_mib = memory.end_with?('Gi') ? memory.to_i * 1024 : memory.to_i
   [milli_cpu, mem_mib]
-end
-
-def pod(deploy)
-  deploy.dig('spec', 'template', 'spec')
 end
 
 def tf_values(dir, layer, env)
@@ -73,8 +54,8 @@ assert(find(read_objects(dir, 'istio-base'), 'CustomResourceDefinition', 'gatewa
     request(pod(item).fetch('containers').first) == (prod ? [300, 320] : [250, 256])
   end, 'wrong gateway/istiod requests')
   routes = find(cloud, 'VirtualService')
-  assert(find(cloud, 'Gateway').dig('spec', 'servers', 0, 'tls', 'mode') == 'PASSTHROUGH', 'gateway terminates client TLS')
-  assert(routes.dig('spec', 'tls', 0, 'route', 0, 'destination', 'host') == 'cdn-cloud-control.cdn.svc.cluster.local',
+  assert(find(cloud, 'Gateway').dig('spec', 'servers', 0, 'tls', 'mode') == 'SIMPLE', 'gateway must terminate public HTTPS')
+  assert(routes.dig('spec', 'http', 0, 'route', 0, 'destination', 'host') == 'cdn-cloud-control.cdn.svc.cluster.local',
          'route and Service names differ')
 
   %w[prometheuses servicemonitors podmonitors prometheusrules].each do |crd|
@@ -86,7 +67,7 @@ assert(find(read_objects(dir, 'istio-base'), 'CustomResourceDefinition', 'gatewa
   assert(request(prom.fetch('spec')) == (prod ? [750, 3072] : [350, 768]), 'wrong Prometheus requests')
   assert(prom.dig('spec', 'replicas') == (prod ? 2 : 1), 'wrong Prometheus replicas')
   assert(prom.dig('spec', 'storage', 'volumeClaimTemplate', 'spec', 'resources', 'requests', 'storage') ==
-         (prod ? '100Gi' : '10Gi'), 'wrong Prometheus PVC')
+         (prod ? '300Gi' : '10Gi'), 'wrong Prometheus PVC')
   assert(cache['name'] == 'edge-cache' && cache['restartPolicy'] == 'Always', 'cache is not a native sidecar')
   assert(control.dig('spec', 'template', 'metadata', 'annotations', 'sidecar.istio.io/nativeSidecar') == 'true', 'missing native Envoy annotation')
   assert([control, worker, node].all? do |item|

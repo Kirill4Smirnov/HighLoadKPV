@@ -1,0 +1,52 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cdn-cloud-prod
+  namespace: argocd
+spec:
+  project: cdn-cloud-prod
+  destination: {server: "https://prod.k8s.cdn.example.com", namespace: cdn}
+  sources:
+    - repoURL: https://github.com/Kirill4Smirnov/HighLoadKPV.git
+      targetRevision: 177571b6965bd94ca65ed0b80175924d9c3dcc6a
+      path: deploy/cloud
+      helm:
+        releaseName: cdn-cloud
+        valueFiles: [values-prod.yaml]
+  ignoreDifferences:
+    - group: apps
+      kind: Deployment
+      name: cdn-cloud-control
+      namespace: cdn
+      jsonPointers: [/spec/replicas]
+  syncPolicy:
+    syncOptions: [RespectIgnoreDifferences=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cdn-telemetry-prod
+  namespace: argocd
+spec:
+  project: cdn-telemetry
+  destination: {server: "https://prod.k8s.cdn.example.com", namespace: istio-ingress}
+  sources:
+    - repoURL: https://github.com/Kirill4Smirnov/HighLoadKPV.git
+      targetRevision: 177571b6965bd94ca65ed0b80175924d9c3dcc6a
+      path: monitoring/gateway
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cdn-monitoring-prod
+  namespace: argocd
+spec:
+  project: cdn-monitoring
+  destination: {server: "https://prod.k8s.cdn.example.com", namespace: monitoring}
+  sources:
+    - repoURL: https://github.com/Kirill4Smirnov/HighLoadKPV.git
+      targetRevision: 177571b6965bd94ca65ed0b80175924d9c3dcc6a
+      path: monitoring/scrape
+    - repoURL: https://github.com/Kirill4Smirnov/HighLoadKPV.git
+      targetRevision: 177571b6965bd94ca65ed0b80175924d9c3dcc6a
+      path: monitoring/rules

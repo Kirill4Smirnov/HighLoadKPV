@@ -1,0 +1,12 @@
+podMonitor: false
+services:
+  control:
+    replicas: 2
+    resources:
+      requests: {cpu: "1", memory: 768Mi}
+      limits: {cpu: "2", memory: 1536Mi}
+    pdb: true
+    extraEnv:
+      - {name: CDN_STATS_ENABLED, value: "false"}
+  stats-worker:
+    enabled: false

@@ -1,0 +1,7 @@
+apiVersion: v2
+name: cdn-edge
+description: An edge PoP with node-local cache and durable request spool
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.35.0-0"

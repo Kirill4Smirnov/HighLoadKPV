@@ -1,0 +1,224 @@
+{{- $name := printf "%s-edge" .Release.Name }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: {{ .Values.replicas }}
+  minReadySeconds: 10
+  progressDeadlineSeconds: 1800
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: edge
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: edge
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        sidecar.istio.io/inject: "false"
+    spec:
+      serviceAccountName: {{ $name }}
+      automountServiceAccountToken: {{ .Values.peering }}
+      terminationGracePeriodSeconds: 940
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      {{- if .Values.storage.hostPath }}
+      nodeSelector: {cdn-edge: "true"}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: edge
+                  app.kubernetes.io/instance: {{ .Release.Name }}
+      {{- end }}
+      initContainers:
+        - name: edge-cache
+          image: {{ .Values.cache.image | quote }}
+          restartPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - {name: CACHE_DIR, value: /data}
+            - {name: CACHE_SOCKET, value: /run/cdn/cache.sock}
+            - {name: CACHE_MAX_BYTES, value: {{ .Values.storage.cacheMaxBytes | quote }}}
+          volumeMounts:
+            {{- if .Values.storage.hostPath }}
+            - {name: data, mountPath: /data, subPath: cache}
+            {{- else }}
+            - {name: cache-data, mountPath: /data}
+            {{- end }}
+            - {name: socket, mountPath: /run/cdn}
+          resources: {{ toYaml .Values.cache.resources | nindent 12 }}
+          startupProbe:
+            exec: {command: ["/app/cachectl", "ping", "/run/cdn/cache.sock"]}
+            periodSeconds: 2
+            failureThreshold: 40
+          livenessProbe:
+            exec: {command: ["/app/cachectl", "ping", "/run/cdn/cache.sock"]}
+            periodSeconds: 10
+      containers:
+        - name: edge
+          image: {{ .Values.edge.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          envFrom:
+            - secretRef: {name: {{ .Values.secret }}}
+          env:
+            - {name: POP_ID, value: {{ .Values.popId | quote }}}
+            - {name: POD_NAME, valueFrom: {fieldRef: {fieldPath: metadata.name}}}
+            - {name: POD_NAMESPACE, valueFrom: {fieldRef: {fieldPath: metadata.namespace}}}
+            - {name: PEER_COORDINATION, value: {{ .Values.peering | quote }}}
+            - {name: LEASE_NAME, value: {{ $name }}}
+            - {name: PEER_SERVICE, value: {{ $name }}-peers}
+            - {name: CACHE_SOCKET, value: /run/cdn/cache.sock}
+            - {name: SPOOL_DIR, value: /spool}
+            - {name: SPOOL_MAX_BYTES, value: {{ .Values.storage.spoolMaxBytes | quote }}}
+          ports:
+            - {name: https, containerPort: 8443, protocol: TCP}
+            - {name: quic, containerPort: 8443, protocol: UDP}
+            - {name: health, containerPort: 8081}
+            {{- if .Values.peering }}
+            - {name: peers, containerPort: 8444}
+            {{- end }}
+          volumeMounts:
+            {{- if .Values.storage.hostPath }}
+            - {name: data, mountPath: /spool, subPath: spool}
+            {{- else }}
+            - {name: spool-data, mountPath: /spool}
+            {{- end }}
+            - {name: socket, mountPath: /run/cdn}
+            - {name: credentials, mountPath: /etc/cdn/credentials, readOnly: true}
+            - {name: temp, mountPath: /tmp}
+          resources: {{ toYaml .Values.edge.resources | nindent 12 }}
+          startupProbe:
+            httpGet: {path: /startupz, port: health}
+            periodSeconds: 2
+            failureThreshold: 80
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 2
+            failureThreshold: 1
+          livenessProbe:
+            httpGet: {path: /livez, port: health}
+            periodSeconds: 10
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/app/lifecycle", "drain", "--wait=15s"]
+      volumes:
+        {{- if .Values.storage.hostPath }}
+        - name: data
+          hostPath: {path: {{ .Values.storage.hostPath | quote }}, type: Directory}
+        {{- else }}
+        - name: cache-data
+          emptyDir: {sizeLimit: 1Gi}
+        - name: spool-data
+          emptyDir: {sizeLimit: 512Mi}
+        {{- end }}
+        - name: socket
+          emptyDir: {}
+        - name: temp
+          emptyDir: {sizeLimit: 256Mi}
+        - name: credentials
+          secret: {secretName: {{ .Values.secret }}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: {{ if .Values.peering }}NodePort{{ else }}ClusterIP{{ end }}
+  {{- if .Values.peering }}
+  externalTrafficPolicy: Local
+  {{- end }}
+  selector:
+    app.kubernetes.io/name: edge
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+      protocol: TCP
+      {{- if .Values.peering }}
+      nodePort: 30444
+      {{- end }}
+    - name: quic
+      port: 443
+      targetPort: quic
+      protocol: UDP
+      {{- if .Values.peering }}
+      nodePort: 30445
+      {{- end }}
+{{- if .Values.peering }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-peers
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: edge
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - {name: peers, port: 8444, targetPort: peers}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $name }}
+rules:
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    resourceNames: [{{ $name | quote }}]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: {{ $name }}
+spec: {}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $name }}
+subjects:
+  - {kind: ServiceAccount, name: {{ $name }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: {{ $name }}}
+{{- end }}
+{{- if .Values.pdb }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: edge
+      app.kubernetes.io/instance: {{ .Release.Name }}
+{{- end }}

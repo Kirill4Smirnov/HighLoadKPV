@@ -1,0 +1,66 @@
+{{- if .Values.services.control.enabled }}
+{{- $control := printf "%s-control" .Release.Name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $control }}
+spec:
+  selector:
+    app.kubernetes.io/name: control
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - {name: tls-control, port: 443, targetPort: tls-control}
+{{- if .Values.gatewayRoute }}
+---
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: {{ $control }}
+spec:
+  selector:
+    istio: {{ .Values.gatewaySelector }}
+  servers:
+    - port: {number: 443, name: tls-control, protocol: TLS}
+      tls: {mode: PASSTHROUGH}
+      hosts: [{{ printf "%s/%s" .Release.Namespace .Values.controlHost | quote }}]
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: {{ $control }}
+spec:
+  hosts: [{{ .Values.controlHost | quote }}]
+  gateways: [{{ $control }}]
+  tls:
+    - match:
+        - port: 443
+          sniHosts: [{{ .Values.controlHost | quote }}]
+      route:
+        - destination:
+            host: {{ printf "%s.%s.svc.cluster.local" $control .Release.Namespace }}
+            port: {number: 443}
+{{- end }}
+{{- if .Values.mesh }}
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: {{ $control }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: control
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  mtls: {mode: STRICT}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: {{ $control }}
+spec:
+  host: {{ printf "%s.%s.svc.cluster.local" $control .Release.Namespace }}
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+{{- end }}
+{{- end }}

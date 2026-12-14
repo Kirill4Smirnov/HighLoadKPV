@@ -1,0 +1,165 @@
+<?xml version='1.0' encoding='utf-8'?>
+<mxfile host="app.diagrams.net">
+  <diagram id="cdn-prod" name="CDN prod">
+    <mxGraphModel grid="1" gridSize="10" page="1" pageWidth="1650" pageHeight="1160" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" value="CDN · C4 Deployment · prod" style="text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontSize=24;fontStyle=1;fontColor=#17344c;" vertex="1" parent="1">
+          <mxGeometry x="30" y="10" width="1400" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="visitor" value="«person»&lt;br/&gt;&lt;b&gt;Пользователь CDN&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3f5f7;strokeColor=#6b7781;fontColor=#26343e;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="80" y="75" width="195" height="57" as="geometry" />
+        </mxCell>
+        <mxCell id="admin" value="«person»&lt;br/&gt;&lt;b&gt;Клиент / оператор&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3f5f7;strokeColor=#6b7781;fontColor=#26343e;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="833" y="75" width="215" height="57" as="geometry" />
+        </mxCell>
+        <mxCell id="origin" value="«external system»&lt;br/&gt;&lt;b&gt;origin клиента&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f3f5f7;strokeColor=#6b7781;fontColor=#26343e;fontSize=13;" vertex="1" parent="1">
+          <mxGeometry x="80" y="490" width="220" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="pops" value="«deployment node» ПоП России и СНГ ×20" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="30" y="170" width="490" height="290" as="geometry" />
+        </mxCell>
+        <mxCell id="router" value="«infrastructure node»&lt;br/&gt;&lt;b&gt;Маршрутизаторы PoP&lt;/b&gt;&lt;br/&gt;Anycast BGP · L4 TCP + UDP" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="pops">
+          <mxGeometry x="35" y="57" width="220" height="66" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-k8s" value="«deployment node» Kubernetes PoP · 4 физических сервера" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="pops">
+          <mxGeometry x="25" y="142" width="440" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="edge" value="«container instance»&lt;br/&gt;&lt;b&gt;edge ×4&lt;/b&gt; · TLS / QUIC&lt;br/&gt;По одному поду на узел" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="edge-k8s">
+          <mxGeometry x="16" y="55" width="180" height="59" as="geometry" />
+        </mxCell>
+        <mxCell id="cache" value="«container instance»&lt;br/&gt;&lt;b&gt;edge-cache ×4&lt;/b&gt; · NVMe&lt;br/&gt;Sidecar в том же поде" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=10;whiteSpace=wrap;html=1;fillColor=#e3f2ea;strokeColor=#4b735d;fontColor=#163625;fontSize=13;" vertex="1" parent="edge-k8s">
+          <mxGeometry x="228" y="51" width="195" height="68" as="geometry" />
+        </mxCell>
+        <mxCell id="cloud" value="«deployment node» Yandex Cloud · Центральная Россия · ru-central1" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="560" y="170" width="1020" height="590" as="geometry" />
+        </mxCell>
+        <mxCell id="nlb" value="«managed infrastructure»&lt;br/&gt;&lt;b&gt;Yandex Network Load Balancer&lt;/b&gt;&lt;br/&gt;Публичный TCP 443" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="cloud">
+          <mxGeometry x="268" y="54" width="252" height="65" as="geometry" />
+        </mxCell>
+        <mxCell id="cloud-k8s" value="«deployment node» Managed Kubernetes · 3 зоны a / d / f" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="cloud">
+          <mxGeometry x="23" y="139" width="974" height="252" as="geometry" />
+        </mxCell>
+        <mxCell id="zones" value="«deployment node» Рабочая группа ×3 · 2 узла на зону · 16 vCPU / 64 ГиБ" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="cloud-k8s">
+          <mxGeometry x="14" y="57" width="946" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="ingress" value="«container instance»&lt;br/&gt;&lt;b&gt;Istio gateway ×1&lt;/b&gt;&lt;br/&gt;TCP 30443 / TLS passthrough" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="zones">
+          <mxGeometry x="17" y="56" width="210" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="ctrl" value="«container instance»&lt;br/&gt;&lt;b&gt;control ×2–4&lt;/b&gt;&lt;br/&gt;Go + Envoy" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="zones">
+          <mxGeometry x="265" y="56" width="174" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="worker" value="«container instance»&lt;br/&gt;&lt;b&gt;stats-worker ×4&lt;/b&gt;&lt;br/&gt;Go + Envoy" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="zones">
+          <mxGeometry x="485" y="56" width="177" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="platform" value="«container instances»&lt;br/&gt;&lt;b&gt;istiod ×1&lt;/b&gt; на зону&lt;br/&gt;Prometheus ×2 / Operator ×1 на кластер" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="zones">
+          <mxGeometry x="701" y="56" width="224" height="72" as="geometry" />
+        </mxCell>
+        <mxCell id="stores" value="«deployment node» Управляемые данные · 3 зоны a / d / f" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="cloud">
+          <mxGeometry x="23" y="411" width="974" height="156" as="geometry" />
+        </mxCell>
+        <mxCell id="pg" value="«managed container instance»&lt;br/&gt;&lt;b&gt;control-db&lt;/b&gt; · PostgreSQL&lt;br/&gt;3 узла · quorum WAL" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=10;whiteSpace=wrap;html=1;fillColor=#e3f2ea;strokeColor=#4b735d;fontColor=#163625;fontSize=13;" vertex="1" parent="stores">
+          <mxGeometry x="20" y="53" width="240" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="kafka" value="«managed container instance»&lt;br/&gt;&lt;b&gt;request-log&lt;/b&gt; · Kafka&lt;br/&gt;6 брокеров · RF 3" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=10;whiteSpace=wrap;html=1;fillColor=#e3f2ea;strokeColor=#4b735d;fontColor=#163625;fontSize=13;" vertex="1" parent="stores">
+          <mxGeometry x="358" y="53" width="220" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="ch" value="«managed container instance»&lt;br/&gt;&lt;b&gt;analytics-db&lt;/b&gt; · ClickHouse&lt;br/&gt;16 шардов ×3 · ZooKeeper ×3" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=10;whiteSpace=wrap;html=1;fillColor=#e3f2ea;strokeColor=#4b735d;fontColor=#163625;fontSize=13;" vertex="1" parent="stores">
+          <mxGeometry x="666" y="53" width="268" height="85" as="geometry" />
+        </mxCell>
+        <mxCell id="dr" value="«deployment node» Новосибирск · независимая площадка" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="1">
+          <mxGeometry x="560" y="830" width="1020" height="240" as="geometry" />
+        </mxCell>
+        <mxCell id="dr-ingress" value="«infrastructure node»&lt;br/&gt;&lt;b&gt;Резервный балансировщик&lt;/b&gt;&lt;br/&gt;После fence и смены DNS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="dr">
+          <mxGeometry x="27" y="75" width="240" height="83" as="geometry" />
+        </mxCell>
+        <mxCell id="dr-k8s" value="«deployment node» Резервный Kubernetes · 2 узла" style="swimlane;html=1;whiteSpace=wrap;startSize=42;rounded=0;fillColor=#eef4f9;swimlaneFillColor=#ffffff;strokeColor=#6687a2;fontColor=#17344c;fontSize=14;fontStyle=1;collapsible=0;" vertex="1" parent="dr">
+          <mxGeometry x="324" y="53" width="296" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="dr-ctrl" value="«container instance»&lt;br/&gt;&lt;b&gt;control ×2&lt;/b&gt; · без статистики&lt;br/&gt;Istio gateway / istiod" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcecf8;strokeColor=#32648e;fontColor=#17344c;fontSize=13;" vertex="1" parent="dr-k8s">
+          <mxGeometry x="28" y="59" width="235" height="77" as="geometry" />
+        </mxCell>
+        <mxCell id="dr-pg" value="«container instance»&lt;br/&gt;&lt;b&gt;control-db&lt;/b&gt; · PostgreSQL&lt;br/&gt;Логическая реплика и локальный backup" style="shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=10;whiteSpace=wrap;html=1;fillColor=#e3f2ea;strokeColor=#4b735d;fontColor=#163625;fontSize=13;" vertex="1" parent="dr">
+          <mxGeometry x="706" y="75" width="270" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="l1" source="visitor" target="router" value="HTTPS / QUIC" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l2" source="router" target="edge" value="TCP/UDP NodePort" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l3" source="edge" target="cache" value="Unix" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l4" source="edge" target="origin" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l5" source="admin" target="nlb" value="HTTPS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l6" source="nlb" target="ingress" value="TCP 30443" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="740" y="284" />
+              <mxPoint x="740" y="415" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="l7" source="ingress" target="ctrl" value="TLS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l8" source="edge" target="nlb" value="mTLS syncEdge" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;dashed=1;exitX=0;exitY=0.8;entryX=0;entryY=0.25;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="60" y="476" />
+              <mxPoint x="540" y="476" />
+              <mxPoint x="540" y="205" />
+              <mxPoint x="815" y="205" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="l9" source="edge" target="kafka" value="Kafka TLS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;dashed=1;exitX=0.8;exitY=1;entryX=0;entryY=0.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="350" y="476" />
+              <mxPoint x="350" y="675" />
+              <mxPoint x="928" y="675" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="l10" source="ctrl" target="pg" value="SQL/TLS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.15;exitY=1;entryX=0.8;entryY=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l11" source="kafka" target="worker" value="Fetch/TLS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.9;exitY=0;entryX=0.15;entryY=1;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l12" source="worker" target="ch" value="Вставки" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.9;exitY=1;entryX=0.25;entryY=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l13" source="ctrl" target="ch" value="Запрос отчёта" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=0.9;exitY=1;entryX=0.55;entryY=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1000" y="566" />
+              <mxPoint x="1375" y="566" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="l14" source="pg" target="dr-pg" value="pgoutput / TLS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;dashed=1;exitX=0.5;exitY=1;entryX=0.3;entryY=0;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="720" y="795" />
+              <mxPoint x="1347" y="795" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="l15" source="dr-ingress" target="dr-ctrl" value="TLS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="l16" source="dr-ctrl" target="dr-pg" value="SQL/TLS" style="edgeStyle=orthogonalEdgeStyle;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeColor=#42647c;fontColor=#17344c;fontSize=12;labelBackgroundColor=#ffffff;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

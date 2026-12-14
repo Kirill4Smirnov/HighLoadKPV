@@ -1,0 +1,20 @@
+spread: true
+services:
+  control:
+    resources:
+      requests: {cpu: "1", memory: 768Mi}
+      limits: {cpu: "2", memory: 1536Mi}
+    hpa: {enabled: true, min: 6, max: 12, cpu: 70}
+    pdb: true
+    extraEnv:
+      - {name: CDN_DB_POOL_MAX, value: "8"}
+      - {name: CDN_DR_HEARTBEAT_PERIOD, value: "5s"}
+  stats-worker:
+    replicas: 12
+    resources:
+      requests: {cpu: "2", memory: 1Gi}
+      limits: {cpu: "4", memory: 2Gi}
+    pdb: true
+    extraEnv:
+      - {name: CDN_CLICKHOUSE_FLUSH_INTERVAL, value: "500ms"}
+      - {name: CDN_CLICKHOUSE_INSERT_QUORUM, value: "2"}

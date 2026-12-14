@@ -1,0 +1,19 @@
+replicas: 1
+popId: dev
+secret: cdn-edge
+pdb: false
+peering: false
+storage:
+  hostPath: ""
+  cacheMaxBytes: "1073741824"
+  spoolMaxBytes: "268435456"
+edge:
+  image: registry.example.com/cdn/edge:0.1.0
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: "1", memory: 1Gi}
+cache:
+  image: registry.example.com/cdn/edge-cache:0.1.0
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: 500m, memory: 1Gi}

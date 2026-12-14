@@ -1,0 +1,27 @@
+mesh: true
+spread: false
+podMonitor: true
+controlHost: control.cdn.example.com
+gatewaySelector: ingressgateway
+gatewayRoute: true
+services:
+  control:
+    enabled: true
+    image: registry.example.com/cdn/control:0.1.0
+    secret: cdn-control
+    replicas: 1
+    resources:
+      requests: {cpu: 250m, memory: 384Mi}
+      limits: {cpu: 500m, memory: 768Mi}
+    hpa: {enabled: false, min: 1, max: 1, cpu: 70}
+    pdb: false
+  stats-worker:
+    enabled: true
+    image: registry.example.com/cdn/stats-worker:0.1.0
+    secret: cdn-stats-worker
+    replicas: 1
+    resources:
+      requests: {cpu: 250m, memory: 256Mi}
+      limits: {cpu: 500m, memory: 512Mi}
+    hpa: {enabled: false, min: 1, max: 1, cpu: 70}
+    pdb: false

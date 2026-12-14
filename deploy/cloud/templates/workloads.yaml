@@ -1,0 +1,158 @@
+{{- range $name, $svc := .Values.services }}
+{{- if $svc.enabled }}
+{{- $full := printf "%s-%s" $.Release.Name $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}
+spec:
+  {{- if not $svc.hpa.enabled }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  minReadySeconds: 10
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        sidecar.istio.io/inject: {{ $.Values.mesh | quote }}
+      {{- if $.Values.mesh }}
+      annotations:
+        sidecar.istio.io/nativeSidecar: "true"
+        proxy.istio.io/config: '{"holdApplicationUntilProxyStarts":true,"terminationDrainDuration":"10s"}'
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+        prometheus.io/path: /metrics
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 75
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      {{- if $.Values.spread }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          nodeTaintsPolicy: Honor
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+      {{- end }}
+      containers:
+        - name: app
+          image: {{ required (printf "%s image is required" $name) $svc.image | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          {{- if $svc.extraEnv }}
+          env: {{ toYaml $svc.extraEnv | nindent 12 }}
+          {{- end }}
+          envFrom:
+            - secretRef: {name: {{ $svc.secret }}}
+          ports:
+            - {name: health, containerPort: 8081}
+            {{- if $.Values.mesh }}
+            - {name: mesh-metrics, containerPort: 15020}
+            {{- end }}
+            {{- if eq $name "control" }}
+            - {name: tls-control, containerPort: 8443}
+            {{- end }}
+          volumeMounts:
+            - {name: credentials, mountPath: /etc/cdn/credentials, readOnly: true}
+            - {name: temp, mountPath: /tmp}
+          resources: {{ toYaml $svc.resources | nindent 12 }}
+          startupProbe:
+            httpGet: {path: /startupz, port: health}
+            periodSeconds: 2
+            failureThreshold: 40
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            periodSeconds: 2
+            failureThreshold: 1
+          livenessProbe:
+            httpGet: {path: /livez, port: health}
+            periodSeconds: 10
+            failureThreshold: 3
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/app/lifecycle", "drain", "--wait=12s"]
+      volumes:
+        - name: credentials
+          secret: {secretName: {{ $svc.secret }}}
+        - name: temp
+          emptyDir: {sizeLimit: 256Mi}
+{{- if $svc.hpa.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $full }}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ $full }}}
+  minReplicas: {{ $svc.hpa.min }}
+  maxReplicas: {{ $svc.hpa.max }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+  metrics:
+    - type: ContainerResource
+      containerResource:
+        name: cpu
+        container: app
+        target:
+          type: Utilization
+          averageUtilization: {{ $svc.hpa.cpu }}
+{{- end }}
+{{- if $svc.pdb }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $full }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+{{- end }}
+{{- if $.Values.podMonitor }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $full }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+  podMetricsEndpoints:
+    - port: {{ if $.Values.mesh }}mesh-metrics{{ else }}health{{ end }}
+      path: {{ if $.Values.mesh }}/stats/prometheus{{ else }}/metrics{{ end }}
+      interval: 30s
+{{- end }}
+{{- end }}
+{{- end }}

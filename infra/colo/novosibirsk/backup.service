@@ -1,0 +1,8 @@
+[Unit]
+Description=Local backup of the CDN PostgreSQL subscriber
+
+[Service]
+Type=oneshot
+User=postgres
+RuntimeDirectory=cdn-backup
+ExecStart=/usr/local/sbin/cdn-pg-backup /srv/cdn-backup

@@ -1,0 +1,16 @@
+replicas: 4
+popId: replace-with-pop-id
+pdb: true
+peering: true
+storage:
+  hostPath: /srv/cdn-edge
+  cacheMaxBytes: "900000000000"
+  spoolMaxBytes: "400000000000"
+edge:
+  resources:
+    requests: {cpu: "12", memory: 12Gi}
+    limits: {cpu: "16", memory: 16Gi}
+cache:
+  resources:
+    requests: {cpu: "4", memory: 8Gi}
+    limits: {cpu: "6", memory: 12Gi}

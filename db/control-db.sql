@@ -147,9 +147,11 @@ SELECT pop_id, mode,
 FROM fleet ORDER BY pop_id;
 
 -- syncPop: следующие запросы выполняются control в одной короткой транзакции.
--- Ход синхронизации: lockHead, проверка сессии и журнала, advancePop (при
--- необходимости), finishReady, readChanges/readSnapshot. Страница снимка
--- сама по себе не подтверждает версии и не вызывает advancePop.
+-- Обычный serving-отчёт использует advanceServingPop и обновляет одну строку.
+-- Смена допуска и сессии идёт через lockHead + advancePop/startPopSession.
+-- Тем самым запись команды и смена множества serving упорядочены, а обычные
+-- опросы разных точек не держат один общий lock до синхронного commit.
+-- Страница снимка сама по себе не подтверждает версии.
 PREPARE lockHead AS
 SELECT journal_id, head_version, replay_floor FROM fleet_clock WHERE id FOR UPDATE;
 
@@ -179,17 +181,40 @@ WHERE c.id AND c.journal_id = $6
   AND $4 BETWEEN 0 AND c.head_version
   AND (f.applied_journal_id IS DISTINCT FROM $6 OR $4 >= f.applied_version);
 
+-- Вызывать только для отчёта serving. При нуле строк control проверяет сессию
+-- и журнал и либо отдаёт данные повторному опросу, либо идёт в медленный путь
+-- для допуска точки. При устаревшем журнале возвращается 410.
+PREPARE advanceServingPop (text, uuid, bigint, bigint, uuid) AS
+UPDATE fleet AS f
+SET report_number = $3,
+    applied_version = $4,
+    last_seen_at = clock_timestamp()
+FROM fleet_clock AS c
+WHERE c.id AND c.journal_id = $5
+  AND f.pop_id = $1 AND f.session_id = $2 AND f.report_number < $3
+  AND f.state = 'serving' AND f.applied_journal_id = $5
+  AND $4 BETWEEN greatest(f.applied_version, c.replay_floor) AND c.head_version;
+
 PREPARE readPopMode (text) AS
 SELECT mode, state, session_id, applied_journal_id FROM fleet WHERE pop_id = $1;
 
+-- Два одновременных ACK могут увидеть версии до commit друг друга.
+-- Следующий опрос снова проверяет pending, пропущенная строка не теряется.
 PREPARE finishReady AS
-UPDATE commands c SET completed_at = clock_timestamp() FROM fleet_clock AS clock
-WHERE clock.id AND c.completed_at IS NULL AND NOT EXISTS (
-    SELECT 1 FROM unnest(c.required_pops) AS required(pop_id)
-    LEFT JOIN fleet f ON f.pop_id = required.pop_id
-    WHERE f.applied_journal_id IS DISTINCT FROM clock.journal_id
-       OR f.applied_version < c.version
-);
+WITH ready AS (
+    SELECT c.version
+    FROM commands c CROSS JOIN fleet_clock AS clock
+    WHERE clock.id AND c.completed_at IS NULL AND NOT EXISTS (
+        SELECT 1 FROM unnest(c.required_pops) AS required(pop_id)
+        LEFT JOIN fleet f ON f.pop_id = required.pop_id
+        WHERE f.applied_journal_id IS DISTINCT FROM clock.journal_id
+           OR f.applied_version < c.version
+    )
+    ORDER BY c.version LIMIT 64
+    FOR UPDATE OF c SKIP LOCKED
+)
+UPDATE commands c SET completed_at = clock_timestamp()
+FROM ready WHERE c.version = ready.version;
 
 PREPARE readChanges (bigint) AS
 SELECT version, kind, target, tenant_id, payload FROM commands

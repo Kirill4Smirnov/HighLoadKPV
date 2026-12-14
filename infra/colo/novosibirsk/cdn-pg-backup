@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+backup_dir="${1:?Encrypted backup mount required}"
+mountpoint -q "$backup_dir"
+tmp="$(mktemp "$backup_dir/.cdn-XXXXXXXX")"
+trap 'rm -f -- "$tmp"' EXIT
+pg_dump --format=custom --dbname=cdn --file="$tmp"
+pg_restore --list "$tmp" >/dev/null
+mv -- "$tmp" "$backup_dir/cdn-$(date -u +%F).dump"
+find "$backup_dir" -maxdepth 1 -type f -name 'cdn-????-??-??.dump' -mtime +6 -delete

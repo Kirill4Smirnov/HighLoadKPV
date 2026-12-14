@@ -1,0 +1,11 @@
+replicaCount: 1
+autoscaling: {enabled: false}
+labels: {istio: ingressgateway}
+resources:
+  requests: {cpu: 250m, memory: 256Mi}
+service:
+  externalTrafficPolicy: Local
+  annotations:
+    yandex.cloud/controller-reconcile-mode: "v2"
+  ports:
+    - {name: tls, port: 443, targetPort: 8443, nodePort: 30443, protocol: TCP}

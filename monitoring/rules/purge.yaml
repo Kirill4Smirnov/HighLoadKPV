@@ -27,13 +27,12 @@ spec:
 
         # Moscow time. The minute ending at midnight belongs to the preceding month.
         - record: cdn:month
-          expr: month(vector(time() + 10800 - 1))
+          expr: count_values("month", month(vector(time() + 10800 - 1)))
+        - record: cdn:api:requests_minute
+          expr: 60 * cdn:api:rate75s * on() group_left(month) cdn:month
         - record: cdn:api:requests_month
           expr: |
-            60 * sum_over_time((
-              last_over_time(cdn:api:rate75s[1m])
-              and on() (month(vector(time() + 10800 - 1)) == scalar(cdn:month @ end()))
-            )[31d:1m])
+            sum_over_time(cdn:api:requests_minute[31d]) and on(month) cdn:month
         - record: cdn:api:bad_ratio_month
           expr: |
             (sum(cdn:api:requests_month{response_code=~"429|5..|0"}) or vector(0))
